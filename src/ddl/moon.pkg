@@ -1,0 +1,5 @@
+import {
+  "moonbitlang/core/json",
+  "moonbit-community/plexus/gen",
+  "moonbit-community/plexus",
+}

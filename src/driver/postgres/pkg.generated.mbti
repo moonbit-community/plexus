@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/plexus/driver/postgres"
+
+import {
+  "moonbit-community/plexus",
+  "moonbit-community/postgres/client",
+  "moonbit-community/postgres/protocol",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn config(host~ : String, user~ : String, database? : String, password? : String, port? : Int32, ssl_mode? : @client.SslMode, application_name? : String) -> @client.Config
+
+pub fn params(Array[@plexus.SqlValue]) -> Array[&@client.ToSql]
+
+pub async fn[A] with_connection(@client.Config, async (Postgres) -> A) -> A
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Param(@plexus.SqlValue)
+pub impl @client.ToSql for Param
+
+pub struct Postgres {
+  client : @client.Client
+}
+pub fn Postgres::client(Self) -> @client.Client
+pub fn Postgres::new(@client.Client) -> Self
+pub impl @plexus.Driver for Postgres
+pub impl @plexus.Executor for Postgres
+
+// Type aliases
+
+// Traits

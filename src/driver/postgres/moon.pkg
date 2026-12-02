@@ -1,0 +1,13 @@
+import {
+  "moonbit-community/plexus",
+  "moonbit-community/postgres/client",
+  "moonbit-community/postgres/protocol" @proto,
+  "moonbitlang/core/async",
+  "moonbitlang/core/int",
+}
+
+import {
+  "moonbitlang/core/buffer",
+} for "test"
+
+supported_targets = "native"

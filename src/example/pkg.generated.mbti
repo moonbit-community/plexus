@@ -1,0 +1,70 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/plexus/example"
+
+import {
+  "moonbit-community/plexus",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn orders() -> @plexus.Table[OrderCols, Order]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Order {
+  Draft(id~ : Int32, items~ : Int32)
+  Submitted(id~ : Int32, items~ : Int32, submitted_at~ : String)
+  Shipped(id~ : Int32, items~ : Int32, submitted_at~ : String, tracking~ : String)
+}
+pub fn Order::of_row(OrderRow) -> Self raise @plexus.DecodeError
+pub fn Order::to_row(Self) -> OrderRow
+
+pub struct OrderCols {
+  id : @plexus.Column[Int32]
+  items : @plexus.Column[Int32]
+  status : @plexus.Column[String]
+  submitted_at : @plexus.Column[String?]
+  tracking : @plexus.Column[String?]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OrderRow {
+  id : Int32
+  items : Int32
+  status : String
+  submitted_at : String?
+  tracking : String?
+}
+pub fn OrderRow::all(OrderCols) -> @plexus.Selection[Self]
+pub fn OrderRow::binding() -> @plexus.Binding[Self]
+pub fn OrderRow::cols() -> OrderCols
+pub fn OrderRow::primary_key_name() -> String?
+pub fn OrderRow::table() -> @plexus.Table[OrderCols, Self]
+pub fn[D] OrderRow::table_of((Self) -> D raise @plexus.DecodeError, (D) -> Self) -> @plexus.Table[OrderCols, D]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct User {
+  id : Int32
+  name : String
+  age : Int32
+  deleted_at : String?
+}
+pub fn User::all(UserCols) -> @plexus.Selection[Self]
+pub fn User::binding() -> @plexus.Binding[Self]
+pub fn User::cols() -> UserCols
+pub fn User::primary_key_name() -> String?
+pub fn User::table() -> @plexus.Table[UserCols, Self]
+pub fn[D] User::table_of((Self) -> D raise @plexus.DecodeError, (D) -> Self) -> @plexus.Table[UserCols, D]
+
+pub struct UserCols {
+  id : @plexus.Column[Int32]
+  name : @plexus.Column[String]
+  age : @plexus.Column[Int32]
+  deleted_at : @plexus.Column[String?]
+}
+
+// Type aliases
+
+// Traits

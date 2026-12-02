@@ -1,0 +1,97 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/plexus/gen"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/list",
+  "moonbitlang/parser/syntax",
+}
+
+// Values
+pub fn collect_entities(@list.List[@syntax.Impl]) -> Array[EntitySpec] raise
+
+pub fn emit_entity(EntitySpec) -> String
+
+pub fn emit_file(Array[EntitySpec]) -> String
+
+pub fn entities_of(String, name? : String) -> Array[EntitySpec] raise
+
+pub fn generate(String, name? : String) -> String raise
+
+pub fn parse_attr(String) -> Attr? raise AttrError
+
+pub fn render_type(@syntax.Type) -> String
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror AttrError {
+  Malformed(raw~ : String, reason~ : String)
+}
+
+#derive(@debug.Debug)
+pub(all) suberror EntityError {
+  NotARecord(type_name~ : String)
+  MissingTable(type_name~ : String)
+  DuplicatePrimaryKey(type_name~ : String)
+  InvalidArg(type_name~ : String, key~ : String, value~ : String)
+  UnknownIndexColumn(type_name~ : String, column~ : String)
+  EmptyIndex(type_name~ : String)
+  ReservedArg(type_name~ : String, key~ : String, use_instead~ : String)
+}
+pub impl Show for EntityError
+
+#derive(@debug.Debug)
+pub(all) suberror GenError {
+  ParseFailed(name~ : String, diagnostics~ : Int32)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Attr {
+  name : String
+  args : Map[String, String]
+}
+pub fn Attr::arg(Self, String) -> String?
+
+#derive(Eq, @debug.Debug)
+pub struct EntitySpec {
+  type_name : String
+  table : String
+  tbl : String
+  cols_name : String
+  fields : Array[FieldSpec]
+  indexes : Array[IndexSpec]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct FieldSpec {
+  name : String
+  ty : String
+  column : String
+  is_primary : Bool
+  nullable : Bool
+  sql_type : String?
+  default_sql : String?
+  unique : Bool
+  autoincrement : Bool
+  references : RefSpec?
+}
+
+#derive(Eq, @debug.Debug)
+pub struct IndexSpec {
+  name : String
+  columns : Array[String]
+  unique : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub struct RefSpec {
+  table : String
+  column : String
+  on_delete : String?
+  on_update : String?
+}
+
+// Type aliases
+
+// Traits

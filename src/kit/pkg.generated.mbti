@@ -1,0 +1,84 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/plexus/kit"
+
+import {
+  "moonbit-community/plexus",
+  "moonbit-community/plexus/ddl",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const CONFIG_FILE : String = "plexus.json"
+
+pub const JOURNAL_VERSION : String = "1"
+
+pub fn describe(Array[@ddl.Change]) -> String
+
+pub fn pad_index(Int32) -> String
+
+pub fn plan(journal~ : Journal, previous~ : @ddl.Snapshot, next~ : @ddl.Snapshot, now~ : Int64, name? : String) -> Plan raise
+
+pub fn snapshot_of_sources(Array[(String, String)], dialect~ : @plexus.Dialect) -> @ddl.Snapshot raise
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror KitError {
+  BadConfig(reason~ : String)
+  BadJournal(reason~ : String)
+  DialectMismatch(journal~ : String, config~ : String)
+}
+pub impl Show for KitError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Config {
+  dialect : @plexus.Dialect
+  schema : Array[String]
+  out : String
+}
+pub fn Config::from_json_string(String) -> Self raise KitError
+pub fn Config::journal_path(Self) -> String
+pub fn Config::meta_dir(Self) -> String
+pub fn Config::migration_path(Self, String) -> String
+pub fn Config::new() -> Self
+pub fn Config::snapshot_path(Self, Int32) -> String
+pub fn Config::to_json_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Journal {
+  version : String
+  dialect : @plexus.Dialect
+  entries : Array[JournalEntry]
+}
+pub fn Journal::from_json_string(String) -> Self raise KitError
+pub fn Journal::last(Self) -> JournalEntry?
+pub fn Journal::new(@plexus.Dialect) -> Self
+pub fn Journal::next_index(Self) -> Int32
+pub fn Journal::to_json_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct JournalEntry {
+  idx : Int32
+  tag : String
+  when_ : Int64
+  breakpoints : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Migration {
+  idx : Int32
+  tag : String
+  sql : String
+  snapshot : String
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Plan {
+  changes : Array[@ddl.Change]
+  migration : Migration?
+  journal : Journal
+}
+
+// Type aliases
+
+// Traits

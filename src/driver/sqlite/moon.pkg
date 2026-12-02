@@ -1,0 +1,11 @@
+import {
+  "moonbit-community/plexus",
+  "moonbit-community/sqlite3",
+  "moonbitlang/core/debug",
+}
+
+import {
+  "moonbitlang/core/async",
+} for "test"
+
+supported_targets = "native"

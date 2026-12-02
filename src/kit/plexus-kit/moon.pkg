@@ -1,0 +1,11 @@
+import {
+  "moonbit-community/plexus/ddl",
+  "moonbit-community/plexus/gen",
+  "moonbit-community/plexus/kit",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "native+wasm"

@@ -1,0 +1,11 @@
+import {
+  "moonbit-community/plexus",
+}
+
+import {
+  "moonbitlang/core/async",
+} for "test"
+
+// Run the fake driver's asynchronous tests on the native target.
+
+supported_targets = "native"

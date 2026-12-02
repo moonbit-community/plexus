@@ -1,0 +1,29 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/plexus/driver/fake"
+
+import {
+  "moonbit-community/plexus",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct FakeDb {
+  log : Array[String]
+  stmts : Array[(String, Array[@plexus.SqlValue])]
+  mut results : Array[Array[Array[@plexus.SqlValue]]]
+  mut counts : Array[Int32]
+  mut fail_in : Int32?
+  mut fail_message : String
+  dialect : @plexus.Dialect
+}
+pub fn FakeDb::fail(Self, String, after? : Int32) -> Unit
+pub fn FakeDb::new(results? : Array[Array[Array[@plexus.SqlValue]]], counts? : Array[Int32], dialect? : @plexus.Dialect) -> Self
+pub impl @plexus.Driver for FakeDb
+pub impl @plexus.Executor for FakeDb
+
+// Type aliases
+
+// Traits

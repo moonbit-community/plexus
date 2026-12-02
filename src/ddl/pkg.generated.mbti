@@ -1,0 +1,110 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/plexus/ddl"
+
+import {
+  "moonbit-community/plexus",
+  "moonbit-community/plexus/gen",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const BREAKPOINT : String = "--> statement-breakpoint"
+
+pub const SNAPSHOT_VERSION : String = "1"
+
+pub fn auto_name(Array[Change]) -> String
+
+pub fn creation_order(Array[TableDef]) -> Array[TableDef]
+
+pub fn dialect_name(@plexus.Dialect) -> String
+
+pub fn dialect_of_name(String) -> @plexus.Dialect raise DdlError
+
+pub fn diff(Snapshot, Snapshot) -> Array[Change]
+
+pub fn ident(String) -> String
+
+pub fn infer_sql_type(String, @plexus.Dialect) -> String?
+
+pub fn migration_sql(Array[String]) -> String
+
+pub fn snapshot_of(Array[@gen.EntitySpec], dialect~ : @plexus.Dialect) -> Snapshot raise DdlError
+
+pub fn split_migration(String) -> Array[String]
+
+pub fn statements(Snapshot, Snapshot) -> Array[String] raise DdlError
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror DdlError {
+  DuplicateTable(table~ : String)
+  UnknownColumnType(table~ : String, column~ : String, ty~ : String)
+  UnsupportedDialect(dialect~ : String, reason~ : String)
+  UnsafeChange(table~ : String, reason~ : String)
+  BadSnapshot(reason~ : String)
+}
+pub impl Show for DdlError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Change {
+  CreateTable(TableDef)
+  DropTable(String)
+  AddColumn(table~ : String, column~ : ColumnDef)
+  DropColumn(table~ : String, column~ : String)
+  AlterColumn(table~ : String, before~ : ColumnDef, after~ : ColumnDef)
+  CreateIndex(table~ : String, index~ : IndexDef)
+  DropIndex(table~ : String, index~ : String)
+}
+pub fn Change::summary(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct ColumnDef {
+  name : String
+  ty : String
+  not_null : Bool
+  primary_key : Bool
+  autoincrement : Bool
+  unique : Bool
+  default_sql : String?
+  references : ForeignKey?
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ForeignKey {
+  table : String
+  column : String
+  on_delete : String?
+  on_update : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub struct IndexDef {
+  name : String
+  columns : Array[String]
+  unique : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Snapshot {
+  version : String
+  dialect : @plexus.Dialect
+  tables : Array[TableDef]
+}
+pub fn Snapshot::empty(@plexus.Dialect) -> Self
+pub fn Snapshot::from_json_string(String) -> Self raise DdlError
+pub fn Snapshot::table(Self, String) -> TableDef?
+pub fn Snapshot::to_json_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct TableDef {
+  name : String
+  columns : Array[ColumnDef]
+  indexes : Array[IndexDef]
+}
+pub fn TableDef::column(Self, String) -> ColumnDef?
+pub fn TableDef::index(Self, String) -> IndexDef?
+
+// Type aliases
+
+// Traits
