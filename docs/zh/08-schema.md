@@ -6,12 +6,12 @@
 
 ## 配置
 
-示例配置位于 `e2etests/plexus.json`。`plexus-cli` 以当前工作目录为基准解析相对路径。
+示例配置位于 `e2etests/annotated_schema/plexus.json`。`plexus-cli` 以当前工作目录为基准解析相对路径。
 
 ```json
 {
   "dialect": "sqlite",
-  "schema": ["example"],
+  "schema": ["."],
   "out": "migrations"
 }
 ```
@@ -28,7 +28,7 @@ plexus-cli codegen     重新生成 .g.mbt 文件
 plexus-cli init        创建 plexus.json 和 migrations/ 目录
 ```
 
-要对本仓库的示例执行这些命令，进入 `e2etests/` 后运行 `moon run ../plexus-cli -- <子命令>`。
+要对本仓库的示例执行这些命令，进入 `e2etests/annotated_schema/` 后运行 `moon run ../../plexus-cli -- <子命令>`。
 
 ## 输出文件
 
@@ -47,12 +47,12 @@ migrations/
 文件名根据变更内容生成，目录可以直接反映模式变更的历史。可以用 `--name` 指定名称。
 
 ```
-$ cd e2etests
-$ moon run ../plexus-cli -- status
+$ cd e2etests/annotated_schema
+$ moon run ../../plexus-cli -- status
   add column users.nickname
 run `plexus-cli generate` to write the migration
 
-$ moon run ../plexus-cli -- generate
+$ moon run ../../plexus-cli -- generate
   add column users.nickname
 plexus-cli: wrote migrations/0001_add_column_users_nickname.sql
 ```

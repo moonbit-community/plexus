@@ -7,7 +7,7 @@ import {
   "moonbitlang/core/async",
 } for "test"
 
-// Run the example's asynchronous execution tests on the native target.
+// Run the asynchronous execution tests on the native target.
 //
 // Two entities, deliberately: `User` is the plain case where the generated
 // table is used directly, and `OrderRow` / `Order` is the seam where a row type
@@ -18,7 +18,7 @@ import {
 
 supported_targets = "native"
 
-// Run these commands from `e2etests` to regenerate the committed `.g.mbt` files.
+// Run these commands from `e2etests/annotated_schema` to regenerate the committed `.g.mbt` files.
 //
-//   moon run ../plexus-cli -- codegen
-//   moon fmt example
+//   moon run ../../plexus-cli -- codegen
+//   moon fmt .

@@ -91,7 +91,7 @@ flowchart LR
 
 ## 示例
 
-`e2etests/example` 包含两个实体。
+`e2etests/annotated_schema` 包含两个实体和由它们生成的 SQLite 迁移。
 
 | 文件和实体 | 展示内容 |
 |---|---|

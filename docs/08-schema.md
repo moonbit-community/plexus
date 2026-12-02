@@ -8,13 +8,13 @@ schema. The row type is the single definition; the DDL is derived from it, and
 
 ## Configuration
 
-The example configuration lives in `e2etests/plexus.json`. `plexus-cli`
+The example configuration lives in `e2etests/annotated_schema/plexus.json`. `plexus-cli`
 resolves relative paths from the working directory.
 
 ```json
 {
   "dialect": "sqlite",
-  "schema": ["example"],
+  "schema": ["."],
   "out": "migrations"
 }
 ```
@@ -32,8 +32,8 @@ plexus-cli codegen     regenerate the .g.mbt companions
 plexus-cli init        write plexus.json and migrations/
 ```
 
-For the examples in this repository, enter `e2etests/` and run
-`moon run ../plexus-cli -- <subcommand>`.
+For the examples in this repository, enter `e2etests/annotated_schema/` and run
+`moon run ../../plexus-cli -- <subcommand>`.
 
 ## What it writes
 
@@ -55,12 +55,12 @@ File names come from the change itself, so the directory reads as a schema
 changelog. `--name` overrides them.
 
 ```
-$ cd e2etests
-$ moon run ../plexus-cli -- status
+$ cd e2etests/annotated_schema
+$ moon run ../../plexus-cli -- status
   add column users.nickname
 run `plexus-cli generate` to write the migration
 
-$ moon run ../plexus-cli -- generate
+$ moon run ../../plexus-cli -- generate
   add column users.nickname
 plexus-cli: wrote migrations/0001_add_column_users_nickname.sql
 ```

@@ -171,21 +171,6 @@ classDiagram
 | [8. 模式与迁移](docs/zh/08-schema.md) | 使用 `plexus-cli` 从同一组注解生成 DDL |
 | [9. 设计笔记](docs/zh/09-design.md) | 类型设计的缘由和当前局限 |
 
-## 包结构
-
-```
-src/*.mbt           核心库，包含表达式、投影、查询、DML 和 SQL 生成
-src/gen/            解析实体注解，生成中间表示和列句柄
-src/ddl/            从中间表示生成快照、差异和 DDL
-plexus-cli/         CLI 模块，包含配置和迁移规划
-src/driver/sqlite/  SQLite 驱动
-src/driver/postgres/ PostgreSQL 驱动
-src/driver/fake/    记录调用的测试驱动，用于测试仓储
-e2etests/example/     端到端测试，演示直接使用行类型和映射到领域类型
-e2etests/plexus.json  示例的模式与迁移配置
-e2etests/migrations/  示例生成的迁移文件
-```
-
 ## 开发
 
 ```bash

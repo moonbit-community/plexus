@@ -2,7 +2,7 @@
 /// The table is typed by the domain entity, so a query decodes straight into
 /// the sum type without the caller ever seeing `OrderRow`.
 test "a row becomes the state it represents" {
-  let q = @plexus.from(@example.orders())
+  let q = @plexus.from(@annotated_schema.orders())
   let shipped : @plexus.Row = [
       @plexus.SqlValue::VInt(1),
       @plexus.SqlValue::VInt(3),
@@ -35,7 +35,7 @@ test "a row becomes the state it represents" {
 /// A row the domain type has no state for is rejected at the seam, rather than
 /// producing a half-built value.
 test "an illegal stored state fails to decode" {
-  let q = @plexus.from(@example.orders())
+  let q = @plexus.from(@annotated_schema.orders())
   let broken : @plexus.Row = [
       @plexus.SqlValue::VInt(3),
       @plexus.SqlValue::VInt(1),
@@ -61,7 +61,10 @@ test "an illegal stored state fails to decode" {
 /// Writing goes the other way through the same seam: an insert takes a domain
 /// value and the nulls for the absent states are filled in by `to_row`.
 test "each state writes the row its shape implies" {
-  let (sql, draft) = @plexus.insert(@example.orders(), Draft(id=2, items=1)).to_sql()
+  let (sql, draft) = @plexus.insert(
+    @annotated_schema.orders(),
+    Draft(id=2, items=1),
+  ).to_sql()
   inspect(
     sql,
     content=(
@@ -76,7 +79,7 @@ test "each state writes the row its shape implies" {
     ),
   )
   let (_, shipped) = @plexus.insert(
-    @example.orders(),
+    @annotated_schema.orders(),
     Shipped(id=1, items=3, submitted_at="2026-08-01", tracking="ZZ123"),
   ).to_sql()
   debug_inspect(
@@ -98,7 +101,7 @@ test "each state writes the row its shape implies" {
 /// the database actually has. The domain type governs what comes back.
 test "queries filter on storage columns and return domain values" {
   inspect(
-    (@plexus.from(@example.orders())
+    (@plexus.from(@annotated_schema.orders())
     |> @plexus.Query::filter(o => o.status.eq("shipped") & o.tracking.is_some())
     |> @plexus.Query::order_by(o => [o.submitted_at.desc()])).to_sql().0,
     content=(

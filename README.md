@@ -196,21 +196,6 @@ exists only to keep comparisons honest.
 | [8. Schema and migrations](docs/08-schema.md) | DDL from the same annotations, and `plexus-cli` |
 | [9. Design notes](docs/09-design.md) | why the types are shaped this way, and what is missing |
 
-## Package layout
-
-```
-src/*.mbt           core library — expressions, projection, query, DML, emission
-src/gen/            entity parsing — attributes to IR — and column-handle emission
-src/ddl/            IR to snapshot, diff, and DDL
-plexus-cli/         CLI module with config and migration planning
-src/driver/sqlite/  SQLite driver
-src/driver/postgres/ PostgreSQL driver
-src/driver/fake/    recording fake, for testing repositories
-e2etests/example/     end-to-end tests with a plain entity and a row-to-domain mapping
-e2etests/plexus.json  schema and migration configuration for the examples
-e2etests/migrations/  generated example migrations
-```
-
 ## Development
 
 ```bash

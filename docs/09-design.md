@@ -113,7 +113,7 @@ exist so that the unfiltered case is visible at the call site by name.
 
 ## About the examples
 
-`e2etests/example` contains two entities.
+`e2etests/annotated_schema` contains two entities and the SQLite migration generated from them.
 
 | | Shows |
 |---|---|

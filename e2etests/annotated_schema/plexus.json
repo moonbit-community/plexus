@@ -1,7 +1,7 @@
 {
   "dialect": "sqlite",
   "schema": [
-    "example"
+    "."
   ],
   "out": "migrations"
 }

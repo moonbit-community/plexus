@@ -3,7 +3,7 @@
 /// pipeline works against it without any hand-written column plumbing.
 test "query through a generated table" {
   inspect(
-    (@plexus.from(@example.User::table())
+    (@plexus.from(@annotated_schema.User::table())
     |> @plexus.Query::filter(u => u.age.gte(18) & u.deleted_at.is_none())
     |> @plexus.Query::map(u => @plexus.sel(u.name))
     |> @plexus.Query::order_by(u => [u.name.asc()])
@@ -22,7 +22,7 @@ test "query through a generated table" {
 /// The generated projection and decoder come from one field list, so a full
 /// row round-trips back into the entity.
 test "generated decoder round-trips a row" {
-  let q = @plexus.from(@example.User::table())
+  let q = @plexus.from(@annotated_schema.User::table())
   let row : @plexus.Row = [
       @plexus.SqlValue::VInt(7),
       @plexus.SqlValue::VText("alice"),
@@ -41,7 +41,7 @@ test "generated decoder round-trips a row" {
 /// The generated binding covers the write side, so DML works on the same
 /// table value the query pipeline uses.
 test "insert through a generated table" {
-  let (sql, params) = @plexus.insert(@example.User::table(), @example.User::{
+  let (sql, params) = @plexus.insert(@annotated_schema.User::table(), @annotated_schema.User::{
     id: 1,
     name: "alice",
     age: 30,
@@ -66,8 +66,13 @@ test "insert through a generated table" {
 test "insert_except lets the database assign the key" {
   inspect(
     @plexus.insert_except(
-      @example.User::table(),
-      @example.User::{ id: 0, name: "alice", age: 30, deleted_at: None, },
+      @annotated_schema.User::table(),
+      @annotated_schema.User::{
+        id: 0,
+        name: "alice",
+        age: 30,
+        deleted_at: None,
+      },
       omit=["id"],
     ).to_sql().0,
     content=(
@@ -80,7 +85,7 @@ test "insert_except lets the database assign the key" {
 ///|
 test "update and delete through a generated table" {
   inspect(
-    (@plexus.update(@example.User::table(), u => u.id.eq(7))
+    (@plexus.update(@annotated_schema.User::table(), u => u.id.eq(7))
     |> @plexus.Update::set(u => u.name, "bob")).to_sql().0,
     content=(
       #|UPDATE "users" AS u
@@ -89,7 +94,7 @@ test "update and delete through a generated table" {
     ),
   )
   inspect(
-    @plexus.delete(@example.User::table(), u => u.age.lt(18)).to_sql().0,
+    @plexus.delete(@annotated_schema.User::table(), u => u.age.lt(18)).to_sql().0,
     content=(
       #|DELETE FROM "users" AS u
       #|  WHERE u."age" < ?

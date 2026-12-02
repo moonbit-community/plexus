@@ -25,7 +25,7 @@ async test "queries return domain entities" {
     ],
   ])
   debug_inspect(
-    @plexus.from(@example.orders()).run(db),
+    @plexus.from(@annotated_schema.orders()).run(db),
     content=(
       #|[
       #|  Shipped(id=1, items=3, submitted_at="2026-08-01", tracking="ZZ123"),
@@ -41,9 +41,11 @@ async test "queries return domain entities" {
 async test "a state transition runs inside one transaction" {
   let db = @fake.FakeDb::new(counts=[1, 1])
   let moved = @plexus.transaction(@plexus.Tx::new(db), conn => {
-    let removed = @plexus.delete(@example.orders(), o => o.id.eq(2)).run(conn)
+    let removed = @plexus.delete(@annotated_schema.orders(), o => o.id.eq(2)).run(
+      conn,
+    )
     let added = @plexus.insert(
-      @example.orders(),
+      @annotated_schema.orders(),
       Submitted(id=2, items=1, submitted_at="2026-08-01"),
     ).run(conn)
     (removed, added)
@@ -68,7 +70,9 @@ async test "a failed transition rolls the whole transition back" {
   let db = @fake.FakeDb::new(counts=[1])
   try {
     let _ : Unit = @plexus.transaction(@plexus.Tx::new(db), conn => {
-      let _ = @plexus.delete(@example.orders(), o => o.id.eq(2)).run(conn)
+      let _ = @plexus.delete(@annotated_schema.orders(), o => o.id.eq(2)).run(
+        conn,
+      )
       raise @plexus.Malformed("order 2 is not submittable")
     })
     fail("expected the error to propagate")

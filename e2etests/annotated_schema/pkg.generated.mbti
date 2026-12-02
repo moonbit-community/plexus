@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "moonbit-community/plexus-e2etests/example"
+package "moonbit-community/plexus-e2etests/annotated_schema"
 
 import {
   "moonbit-community/plexus",
