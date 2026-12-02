@@ -4,7 +4,7 @@
 
 仓储是由应用编写的代码。本章展示如何用 Plexus 实现仓储。
 
-> 下列代码用于说明模式。仓库的 `src/example` 只包含两个实体，原因见[设计笔记](09-design.md)。
+> 下列代码用于说明模式。仓库的 `e2etests/example` 只包含两个实体，原因见[设计笔记](09-design.md)。
 
 ## 以 MoonBit trait 定义接口
 

@@ -35,9 +35,9 @@ test "an absent config is the default config" {
 ///|
 test "every config key is optional" {
   debug_inspect(
-    @kit.Config::from_json_string("{ \"schema\": \"src/example\" }"),
+    @kit.Config::from_json_string("{ \"schema\": \"example\" }"),
     content=(
-      #|{ dialect: Sqlite, schema: ["src/example"], out: "migrations" }
+      #|{ dialect: Sqlite, schema: ["example"], out: "migrations" }
     ),
   )
   debug_inspect(
@@ -54,7 +54,7 @@ test "every config key is optional" {
 test "a config round trips through its file" {
   let config = @kit.Config::{
     dialect: Sqlite,
-    schema: ["src/example"],
+    schema: ["example"],
     out: "migrations",
   }
   let text = config.to_json_string()
@@ -64,7 +64,7 @@ test "a config round trips through its file" {
       #|{
       #|  "dialect": "sqlite",
       #|  "schema": [
-      #|    "src/example"
+      #|    "example"
       #|  ],
       #|  "out": "migrations"
       #|}

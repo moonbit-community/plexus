@@ -6,11 +6,12 @@
 
 ## 配置
 
+示例配置位于 `e2etests/plexus.json`。`plexus-kit` 以当前工作目录为基准解析相对路径。
+
 ```json
-// plexus.json
 {
   "dialect": "sqlite",
-  "schema": ["src/example"],
+  "schema": ["example"],
   "out": "migrations"
 }
 ```
@@ -27,7 +28,7 @@ plexus-kit codegen     重新生成 .g.mbt 文件
 plexus-kit init        创建 plexus.json 和 migrations/ 目录
 ```
 
-在本仓库可以用 `moon run src/kit/plexus-kit -- <子命令>` 执行这些命令。
+要对本仓库的示例执行这些命令，进入 `e2etests/` 后运行 `moon run ../src/kit/plexus-kit -- <子命令>`。
 
 ## 输出文件
 
@@ -46,11 +47,12 @@ migrations/
 文件名根据变更内容生成，目录可以直接反映模式变更的历史。可以用 `--name` 指定名称。
 
 ```
-$ moon run src/kit/plexus-kit -- status
+$ cd e2etests
+$ moon run ../src/kit/plexus-kit -- status
   add column users.nickname
 run `plexus-kit generate` to write the migration
 
-$ moon run src/kit/plexus-kit -- generate
+$ moon run ../src/kit/plexus-kit -- generate
   add column users.nickname
 plexus-kit: wrote migrations/0001_add_column_users_nickname.sql
 ```

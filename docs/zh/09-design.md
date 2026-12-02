@@ -91,7 +91,7 @@ flowchart LR
 
 ## 示例
 
-`src/example` 包含两个实体。
+`e2etests/example` 包含两个实体。
 
 | 文件和实体 | 展示内容 |
 |---|---|

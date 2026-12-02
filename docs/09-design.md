@@ -113,7 +113,7 @@ exist so that the unfiltered case is visible at the call site by name.
 
 ## About the examples
 
-`src/example` deliberately keeps two entities and no more:
+`e2etests/example` contains two entities.
 
 | | Shows |
 |---|---|

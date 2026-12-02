@@ -30,9 +30,14 @@ jobs:
       - name: Update the registry index
         run: moon update
 
+      - name: Check formatting
+        run: moon fmt --check
+
+      - name: Type check
+        run: moon check --deny-warn
+
       # The suite is self-contained: the sqlite driver vendors its own engine,
       # and the postgres tests only cover the codec either side of the wire.
       # Nothing here wants a service container.
-      #
       - name: Test
         run: moon test --deny-warn

@@ -182,8 +182,9 @@ src/kit/plexus-kit/    CLI (plexus-kit)
 src/driver/sqlite/  SQLite 驱动
 src/driver/postgres/ PostgreSQL 驱动
 src/driver/fake/    记录调用的测试驱动，用于测试仓储
-src/example/        两个示例实体，分别演示直接使用行类型和映射到领域类型
-migrations/         从 src/example 生成的迁移
+e2etests/example/     端到端测试，演示直接使用行类型和映射到领域类型
+e2etests/plexus.json  示例的模式与迁移配置
+e2etests/migrations/  示例生成的迁移文件
 ```
 
 ## 开发

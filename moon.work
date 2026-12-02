@@ -1,0 +1,4 @@
+members = [
+  ".",
+  "./e2etests",
+]

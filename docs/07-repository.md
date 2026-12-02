@@ -5,7 +5,7 @@
 plexus provides nothing for this. A repository is ordinary application code, and
 this chapter is about the shape that code takes when plexus is underneath it.
 
-> The code here is illustrative rather than lifted from `src/example`, which
+> The code here is illustrative rather than lifted from `e2etests/example`, which
 > keeps only two entities. See [design notes](09-design.md) for why.
 
 ## The shape falls out of MoonBit's traits

@@ -206,8 +206,9 @@ src/kit/plexus-kit/ the CLI (plexus-kit)
 src/driver/sqlite/  SQLite driver
 src/driver/postgres/ PostgreSQL driver
 src/driver/fake/    recording fake, for testing repositories
-src/example/        two worked entities: a plain one and a row-vs-domain one
-migrations/         the migrations generated from src/example
+e2etests/example/     end-to-end tests with a plain entity and a row-to-domain mapping
+e2etests/plexus.json  schema and migration configuration for the examples
+e2etests/migrations/  generated example migrations
 ```
 
 ## Development
