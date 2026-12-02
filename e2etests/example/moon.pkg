@@ -20,5 +20,5 @@ supported_targets = "native"
 
 // Run these commands from `e2etests` to regenerate the committed `.g.mbt` files.
 //
-//   moon run ../src/kit/plexus-kit -- codegen
+//   moon run ../plexus-cli -- codegen
 //   moon fmt example

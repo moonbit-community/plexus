@@ -1,7 +1,6 @@
 ///|
 /// One migration that has been generated, in the order it must run.
-#derive(Debug, Eq)
-pub(all) struct JournalEntry {
+priv struct JournalEntry {
   idx : Int32
   /// File stem shared by the migration and nothing else, e.g. `0001_add_plan`.
   tag : String
@@ -18,24 +17,23 @@ pub(all) struct JournalEntry {
 /// The directory listing cannot be the index: file names sort lexically, tell
 /// you nothing about which dialect they were written for, and say nothing when
 /// one is deleted by hand.
-#derive(Debug, Eq)
-pub(all) struct Journal {
+priv struct Journal {
   version : String
   dialect : @plexus.Dialect
   entries : Array[JournalEntry]
 }
 
 ///|
-pub const JOURNAL_VERSION = "1"
+const JOURNAL_VERSION = "1"
 
 ///|
-pub fn Journal::new(dialect : @plexus.Dialect) -> Journal {
+fn Journal::new(dialect : @plexus.Dialect) -> Journal {
   { version: JOURNAL_VERSION, dialect, entries: [], }
 }
 
 ///|
 /// The last migration generated, if any.
-pub fn Journal::last(self : Journal) -> JournalEntry? {
+fn Journal::last(self : Journal) -> JournalEntry? {
   if self.entries.is_empty() {
     None
   } else {
@@ -45,7 +43,7 @@ pub fn Journal::last(self : Journal) -> JournalEntry? {
 
 ///|
 /// The index the next migration will take.
-pub fn Journal::next_index(self : Journal) -> Int32 {
+fn Journal::next_index(self : Journal) -> Int32 {
   match self.last() {
     None => 0
     Some(e) => e.idx + 1
@@ -53,7 +51,7 @@ pub fn Journal::next_index(self : Journal) -> Int32 {
 }
 
 ///|
-pub fn Journal::to_json_string(self : Journal) -> String {
+fn Journal::to_json_string(self : Journal) -> String {
   let buf = StringBuilder()
   buf.write_string("{\n")
   buf.write_string("  \"version\": \{quote(self.version)},\n")
@@ -78,7 +76,7 @@ pub fn Journal::to_json_string(self : Journal) -> String {
 }
 
 ///|
-pub fn Journal::from_json_string(text : String) -> Journal raise KitError {
+fn Journal::from_json_string(text : String) -> Journal raise MigrationError {
   let json = @json.parse(text) catch {
     e => raise BadJournal(reason="not valid JSON: \{e}")
   }

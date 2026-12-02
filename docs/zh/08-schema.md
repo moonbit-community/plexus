@@ -2,11 +2,11 @@
 
 [← 仓储](07-repository.md) · [设计笔记 →](09-design.md)
 
-用来生成列句柄的注解也可以生成数据库模式。DDL 从行类型推导，`plexus-kit` 负责计算与上一份模式快照的差异。
+用来生成列句柄的注解也可以生成数据库模式。DDL 从行类型推导，`plexus-cli` 负责计算与上一份模式快照的差异。
 
 ## 配置
 
-示例配置位于 `e2etests/plexus.json`。`plexus-kit` 以当前工作目录为基准解析相对路径。
+示例配置位于 `e2etests/plexus.json`。`plexus-cli` 以当前工作目录为基准解析相对路径。
 
 ```json
 {
@@ -16,19 +16,19 @@
 }
 ```
 
-所有键都可省略。`--schema`、`--out` 和 `--dialect` 可以为当前命令覆盖配置。`plexus-kit init` 用于创建配置和迁移目录。
+所有键都可省略。`--schema`、`--out` 和 `--dialect` 可以为当前命令覆盖配置。`plexus-cli init` 用于创建配置和迁移目录。
 
 ## 命令
 
 ```bash
-plexus-kit status      显示与快照的差异，不写入文件
-plexus-kit generate    根据差异生成下一次迁移
-plexus-kit ddl         向标准输出打印完整模式的 CREATE 语句
-plexus-kit codegen     重新生成 .g.mbt 文件
-plexus-kit init        创建 plexus.json 和 migrations/ 目录
+plexus-cli status      显示与快照的差异，不写入文件
+plexus-cli generate    根据差异生成下一次迁移
+plexus-cli ddl         向标准输出打印完整模式的 CREATE 语句
+plexus-cli codegen     重新生成 .g.mbt 文件
+plexus-cli init        创建 plexus.json 和 migrations/ 目录
 ```
 
-要对本仓库的示例执行这些命令，进入 `e2etests/` 后运行 `moon run ../src/kit/plexus-kit -- <子命令>`。
+要对本仓库的示例执行这些命令，进入 `e2etests/` 后运行 `moon run ../plexus-cli -- <子命令>`。
 
 ## 输出文件
 
@@ -48,13 +48,13 @@ migrations/
 
 ```
 $ cd e2etests
-$ moon run ../src/kit/plexus-kit -- status
+$ moon run ../plexus-cli -- status
   add column users.nickname
-run `plexus-kit generate` to write the migration
+run `plexus-cli generate` to write the migration
 
-$ moon run ../src/kit/plexus-kit -- generate
+$ moon run ../plexus-cli -- generate
   add column users.nickname
-plexus-kit: wrote migrations/0001_add_column_users_nickname.sql
+plexus-cli: wrote migrations/0001_add_column_users_nickname.sql
 ```
 
 ```sql

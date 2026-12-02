@@ -4,8 +4,7 @@
 /// Produced without touching the filesystem so that the interesting part —
 /// what SQL a schema edit turns into — is testable, and so a failure part-way
 /// through cannot leave a `.sql` on disk with no snapshot beside it.
-#derive(Debug, Eq)
-pub struct Migration {
+priv struct Migration {
   idx : Int32
   /// File stem, e.g. `0001_add_column_accounts_plan`.
   tag : String
@@ -17,8 +16,7 @@ pub struct Migration {
 
 ///|
 /// What `generate` would do.
-#derive(Debug, Eq)
-pub struct Plan {
+priv struct Plan {
   changes : Array[@ddl.Change]
   /// `None` when the schema already matches the last snapshot.
   migration : Migration?
@@ -31,7 +29,7 @@ pub struct Plan {
 ///
 /// `name` overrides the generated slug; without one the migration is named
 /// after its first change, so the migrations directory reads as a changelog.
-pub fn plan(
+fn plan(
   journal~ : Journal,
   previous~ : @ddl.Snapshot,
   next~ : @ddl.Snapshot,
@@ -60,7 +58,7 @@ pub fn plan(
 /// Sources are `(name, contents)` pairs; the name only ever shows up in a
 /// parse error, so the caller decides whether that is a path or something
 /// else.
-pub fn snapshot_of_sources(
+fn snapshot_of_sources(
   sources : Array[(String, String)],
   dialect~ : @plexus.Dialect,
 ) -> @ddl.Snapshot raise Error {
@@ -79,7 +77,7 @@ pub fn snapshot_of_sources(
 ///
 /// Fixed width so the directory sorts the way the migrations run, which is the
 /// order anyone reading it will assume anyway.
-pub fn pad_index(idx : Int32) -> String {
+fn pad_index(idx : Int32) -> String {
   let s = idx.to_string()
   if s.length() >= 4 {
     s
@@ -89,28 +87,28 @@ pub fn pad_index(idx : Int32) -> String {
 }
 
 ///|
-pub fn Config::meta_dir(self : Config) -> String {
+fn Config::meta_dir(self : Config) -> String {
   self.out + "/meta"
 }
 
 ///|
-pub fn Config::journal_path(self : Config) -> String {
+fn Config::journal_path(self : Config) -> String {
   self.meta_dir() + "/_journal.json"
 }
 
 ///|
-pub fn Config::migration_path(self : Config, tag : String) -> String {
+fn Config::migration_path(self : Config, tag : String) -> String {
   self.out + "/" + tag + ".sql"
 }
 
 ///|
-pub fn Config::snapshot_path(self : Config, idx : Int32) -> String {
+fn Config::snapshot_path(self : Config, idx : Int32) -> String {
   self.meta_dir() + "/" + pad_index(idx) + "_snapshot.json"
 }
 
 ///|
 /// A short report of what a plan would change, one line per change.
-pub fn describe(changes : Array[@ddl.Change]) -> String {
+fn describe(changes : Array[@ddl.Change]) -> String {
   if changes.is_empty() {
     "no schema changes"
   } else {

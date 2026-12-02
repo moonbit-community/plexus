@@ -26,7 +26,7 @@ pub struct Table[Cols, R] {
 }
 
 ///|
-/// Assemble a table from its parts. Normally emitted by `plexus-kit` rather
+/// Assemble a table from its parts. Normally emitted by `plexus-cli` rather
 /// than written by hand.
 pub fn[C, R] Table::new(
   table_name~ : String,

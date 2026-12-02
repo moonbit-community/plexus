@@ -141,8 +141,8 @@ pub(all) struct User {
 请使用 `pub(all)` 声明行结构体。调用方需要自行构造传给 `insert` 的值，而 `pub` 只允许包外代码读取字段。
 
 ```bash
-plexus-kit codegen                                   # 为 plexus.json 中的所有实体生成代码
-plexus-kit codegen src/app/entities.mbt -o src/app/entities.g.mbt   # 只为一个文件生成代码
+plexus-cli codegen                                   # 为 plexus.json 中的所有实体生成代码
+plexus-cli codegen src/app/entities.mbt -o src/app/entities.g.mbt   # 只为一个文件生成代码
 ```
 
 | 生成项 | 类型 |
@@ -157,7 +157,7 @@ plexus-kit codegen src/app/entities.mbt -o src/app/entities.g.mbt   # 只为一�
 
 生成结果是普通 MoonBit 源码，可以阅读、比较差异，并由编译器检查。
 
-应用可以在 `moon.pkg` 的 `pre-build` 钩子中调用预先构建的 `plexus-kit`。在同一模块的钩子里调用 `moon run` 会反复触发构建，因此本仓库的示例通过命令手动生成。
+应用可以在 `moon.pkg` 的 `pre-build` 钩子中调用预先构建的 `plexus-cli`。在同一模块的钩子里调用 `moon run` 会反复触发构建，因此本仓库的示例通过命令手动生成。
 
 ## 行类型与领域实体的映射
 

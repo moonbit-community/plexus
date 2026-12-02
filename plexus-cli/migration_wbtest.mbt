@@ -1,6 +1,6 @@
 ///|
 fn snap(src : String) -> @ddl.Snapshot raise Error {
-  @kit.snapshot_of_sources([("test.mbt", src)], dialect=Sqlite)
+  snapshot_of_sources([("test.mbt", src)], dialect=Sqlite)
 }
 
 ///|
@@ -24,35 +24,26 @@ let accounts_with_note : String =
 
 ///|
 test "an absent config is the default config" {
-  debug_inspect(
-    @kit.Config::new(),
-    content=(
-      #|{ dialect: Sqlite, schema: ["src"], out: "migrations" }
-    ),
+  assert_true(
+    Config::new() is { dialect: Sqlite, schema: ["src"], out: "migrations", },
   )
 }
 
 ///|
 test "every config key is optional" {
-  debug_inspect(
-    @kit.Config::from_json_string("{ \"schema\": \"example\" }"),
-    content=(
-      #|{ dialect: Sqlite, schema: ["example"], out: "migrations" }
-    ),
+  let partial = Config::from_json_string("{ \"schema\": \"example\" }")
+  assert_true(
+    partial is { dialect: Sqlite, schema: ["example"], out: "migrations", },
   )
-  debug_inspect(
-    @kit.Config::from_json_string(
-      "{ \"dialect\": \"postgres\", \"schema\": [\"a\", \"b\"], \"out\": \"db\" }",
-    ),
-    content=(
-      #|{ dialect: Postgres, schema: ["a", "b"], out: "db" }
-    ),
+  let full = Config::from_json_string(
+    "{ \"dialect\": \"postgres\", \"schema\": [\"a\", \"b\"], \"out\": \"db\" }",
   )
+  assert_true(full is { dialect: Postgres, schema: ["a", "b"], out: "db", })
 }
 
 ///|
 test "a config round trips through its file" {
-  let config = @kit.Config::{
+  let config = Config::{
     dialect: Sqlite,
     schema: ["example"],
     out: "migrations",
@@ -71,13 +62,13 @@ test "a config round trips through its file" {
       #|
     ),
   )
-  assert_eq(@kit.Config::from_json_string(text), config)
+  assert_eq(Config::from_json_string(text).to_json_string(), text)
 }
 
 ///|
 test "an unreadable config says what is wrong with it" {
   try {
-    let _ = @kit.Config::from_json_string("{ \"dialect\": \"mysql\" }")
+    let _ = Config::from_json_string("{ \"dialect\": \"mysql\" }")
     fail("expected BadConfig")
   } catch {
     e =>
@@ -90,7 +81,7 @@ test "an unreadable config says what is wrong with it" {
 
 ///|
 test "a journal round trips through its file" {
-  let journal = @kit.Journal::{
+  let journal = Journal::{
     version: "1",
     dialect: Sqlite,
     entries: [
@@ -123,20 +114,23 @@ test "a journal round trips through its file" {
       #|
     ),
   )
-  assert_eq(@kit.Journal::from_json_string(text), journal)
+  assert_eq(Journal::from_json_string(text).to_json_string(), text)
 }
 
 ///|
 test "an empty journal is a legal one" {
-  let journal = @kit.Journal::new(Sqlite)
+  let journal = Journal::new(Sqlite)
   assert_eq(journal.next_index(), 0)
-  assert_eq(@kit.Journal::from_json_string(journal.to_json_string()), journal)
+  assert_true(
+    Journal::from_json_string(journal.to_json_string())
+    is { version: "1", dialect: Sqlite, entries: [], },
+  )
 }
 
 ///|
 test "planning nothing writes nothing" {
-  let plan = @kit.plan(
-    journal=@kit.Journal::new(Sqlite),
+  let plan = plan(
+    journal=Journal::new(Sqlite),
     previous=snap(accounts),
     next=snap(accounts),
     now=0,
@@ -148,8 +142,8 @@ test "planning nothing writes nothing" {
 
 ///|
 test "a plan names the migration after its first change" {
-  let plan = @kit.plan(
-    journal=@kit.Journal::new(Sqlite),
+  let plan = plan(
+    journal=Journal::new(Sqlite),
     previous=@ddl.Snapshot::empty(Sqlite),
     next=snap(accounts),
     now=1700000000000,
@@ -165,25 +159,23 @@ test "a plan names the migration after its first change" {
       #|
     ),
   )
-  debug_inspect(
-    plan.journal.entries,
-    content=(
-      #|[
-      #|  {
-      #|    idx: 0,
-      #|    tag: "0000_create_table_accounts",
-      #|    when_: 1700000000000,
-      #|    breakpoints: true,
-      #|  },
-      #|]
-    ),
+  assert_true(
+    plan.journal.entries
+    is [
+      {
+        idx: 0,
+        tag: "0000_create_table_accounts",
+        when_: 1700000000000L,
+        breakpoints: true,
+      },
+    ],
   )
 }
 
 ///|
 test "an explicit name wins over the generated one" {
-  let plan = @kit.plan(
-    journal=@kit.Journal::new(Sqlite),
+  let plan = plan(
+    journal=Journal::new(Sqlite),
     previous=@ddl.Snapshot::empty(Sqlite),
     next=snap(accounts),
     now=0,
@@ -195,13 +187,13 @@ test "an explicit name wins over the generated one" {
 
 ///|
 test "the second migration follows the first" {
-  let first = @kit.plan(
-    journal=@kit.Journal::new(Sqlite),
+  let first = plan(
+    journal=Journal::new(Sqlite),
     previous=@ddl.Snapshot::empty(Sqlite),
     next=snap(accounts),
     now=0,
   )
-  let second = @kit.plan(
+  let second = plan(
     journal=first.journal,
     previous=snap(accounts),
     next=snap(accounts_with_note),
@@ -212,13 +204,13 @@ test "the second migration follows the first" {
   }
   inspect(migration.tag, content="0001_add_column_accounts_note")
   assert_eq(second.journal.entries.length(), 2)
-  inspect(@kit.describe(second.changes), content="  add column accounts.note")
+  inspect(describe(second.changes), content="  add column accounts.note")
 }
 
 ///|
 test "the snapshot a plan carries is the one the next plan diffs against" {
-  let plan = @kit.plan(
-    journal=@kit.Journal::new(Sqlite),
+  let plan = plan(
+    journal=Journal::new(Sqlite),
     previous=@ddl.Snapshot::empty(Sqlite),
     next=snap(accounts),
     now=0,
@@ -229,14 +221,14 @@ test "the snapshot a plan carries is the one the next plan diffs against" {
 
 ///|
 test "migration indexes are fixed width until they need not be" {
-  inspect(@kit.pad_index(0), content="0000")
-  inspect(@kit.pad_index(42), content="0042")
-  inspect(@kit.pad_index(12345), content="12345")
+  inspect(pad_index(0), content="0000")
+  inspect(pad_index(42), content="0042")
+  inspect(pad_index(12345), content="12345")
 }
 
 ///|
 test "the layout of a migrations directory" {
-  let config = @kit.Config::{ dialect: Sqlite, schema: ["src"], out: "db", }
+  let config = Config::{ dialect: Sqlite, schema: ["src"], out: "db", }
   inspect(config.journal_path(), content="db/meta/_journal.json")
   inspect(config.snapshot_path(3), content="db/meta/0003_snapshot.json")
   inspect(config.migration_path("0003_x"), content="db/0003_x.sql")

@@ -45,7 +45,7 @@ come back.
   recording fake ship in `src/driver`.
 - **Generated, not reflected.** The generator emits ordinary MoonBit source you
   can read and diff. Nothing is discovered at runtime.
-- **The schema comes from the same source.** `plexus-kit` diffs your entities
+- **The schema comes from the same source.** `plexus-cli` diffs your entities
   against the last snapshot and writes the migration — no connection needed.
 
 ## Install
@@ -88,16 +88,17 @@ pub(all) struct User {
 
 **2. Generate.**
 
-Install the CLI with `moon install moonbit-community/plexus/kit/plexus-kit`,
-or run `moon install ./src/kit/plexus-kit` from a checkout of this repository.
+From a checkout of this repository, install the CLI with
+`moon install ./plexus-cli`. The CLI's registry module is
+`moonbit-community/plexus-cli`.
 
 ```bash
-plexus-kit codegen
+plexus-cli codegen
 ```
 
 You get `UserCols`, `User::cols()`, `User::all()`, `User::binding()`,
 `User::table()`, `User::table_of()` and `User::primary_key_name()`.
-`plexus-kit generate` turns the same annotations into the table itself — see
+`plexus-cli generate` turns the same annotations into the table itself — see
 [Schema and migrations](docs/08-schema.md).
 
 **3. Query, and run it.**
@@ -192,7 +193,7 @@ exists only to keep comparisons honest.
 | [5. Aggregation](docs/05-aggregate.md) | `Reducer`, `reduce`, `group_by` |
 | [6. Execution](docs/06-execution.md) | `Executor`, `Driver`, `Tx`, transactions, drivers |
 | [7. Repository](docs/07-repository.md) | the pattern plexus is designed to sit under |
-| [8. Schema and migrations](docs/08-schema.md) | DDL from the same annotations, and `plexus-kit` |
+| [8. Schema and migrations](docs/08-schema.md) | DDL from the same annotations, and `plexus-cli` |
 | [9. Design notes](docs/09-design.md) | why the types are shaped this way, and what is missing |
 
 ## Package layout
@@ -201,8 +202,7 @@ exists only to keep comparisons honest.
 src/*.mbt           core library — expressions, projection, query, DML, emission
 src/gen/            entity parsing — attributes to IR — and column-handle emission
 src/ddl/            IR to snapshot, diff, and DDL
-src/kit/            config and migration planning, all of it pure
-src/kit/plexus-kit/ the CLI (plexus-kit)
+plexus-cli/         CLI module with config and migration planning
 src/driver/sqlite/  SQLite driver
 src/driver/postgres/ PostgreSQL driver
 src/driver/fake/    recording fake, for testing repositories

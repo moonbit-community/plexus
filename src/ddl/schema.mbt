@@ -137,7 +137,7 @@ pub fn dialect_of_name(name : String) -> @plexus.Dialect raise DdlError {
 ///|
 /// A sentence, not a constructor dump.
 ///
-/// These errors are read by whoever ran `plexus-kit`, usually right after they
+/// These errors are read by whoever ran `plexus-cli`, usually right after they
 /// changed an entity, so the message says what to change back.
 pub impl Show for DdlError with fn output(self, logger) {
   logger.write_string(

@@ -170,8 +170,8 @@ defaults, constraints, foreign keys — collected in
 struct is read-only to them.
 
 ```bash
-plexus-kit codegen                                   # every entity file in plexus.json
-plexus-kit codegen src/app/entities.mbt -o src/app/entities.g.mbt   # one file
+plexus-cli codegen                                   # every entity file in plexus.json
+plexus-cli codegen src/app/entities.mbt -o src/app/entities.g.mbt   # one file
 ```
 
 | Generated | Type |
@@ -187,7 +187,7 @@ plexus-kit codegen src/app/entities.mbt -o src/app/entities.g.mbt   # one file
 The output is ordinary MoonBit source: readable, diffable, and checked by the
 compiler like anything else.
 
-Downstream, a `pre-build` hook in `moon.pkg` can call a prebuilt `plexus-kit`.
+Downstream, a `pre-build` hook in `moon.pkg` can call a prebuilt `plexus-cli`.
 **A hook that runs `moon run` inside the same module recurses forever**, so the
 examples in this repository are generated explicitly.
 

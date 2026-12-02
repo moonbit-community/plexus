@@ -31,7 +31,7 @@ SELECT u."name"
 - **列具有类型。** `Column[T]` 携带幻影类型 `T`。例如，`Column[Int]` 的比较条件不能接收字符串，`Column[String]` 也不能求和。
 - **支持不同数据库。** Plexus 生成 SQL 文本和有序参数列表，由驱动执行。`src/driver` 提供 SQLite、PostgreSQL 和记录调用的测试驱动。
 - **生成可读的 MoonBit 源码。** 生成结果可以直接阅读和比较差异，运行时无需反射。
-- **从同一份定义生成数据库模式。** `plexus-kit` 将实体与上一次的快照比较后写出迁移，无需连接数据库。
+- **从同一份定义生成数据库模式。** `plexus-cli` 将实体与上一次的快照比较后写出迁移，无需连接数据库。
 
 ## 安装
 
@@ -69,10 +69,10 @@ pub(all) struct User {
 
 **2. 生成代码。**
 
-使用 `moon install moonbit-community/plexus/kit/plexus-kit` 安装 CLI，也可以在本仓库中执行 `moon install ./src/kit/plexus-kit` 从源码安装。
+在本仓库中执行 `moon install ./plexus-cli` 从源码安装 CLI。CLI 的注册表模块名为 `moonbit-community/plexus-cli`。
 
 ```bash
-plexus-kit codegen
+plexus-cli codegen
 ```
 
 生成结果包含 `UserCols`、`User::cols()`、`User::all()`、`User::binding()`、`User::table()`、`User::table_of()` 和 `User::primary_key_name()`。同一组注解也可以生成建表语句。参见[模式与迁移](docs/zh/08-schema.md)。
@@ -168,7 +168,7 @@ classDiagram
 | [5. 聚合](docs/zh/05-aggregate.md) | `Reducer`、`reduce` 和 `group_by` |
 | [6. 执行](docs/zh/06-execution.md) | `Executor`、`Driver`、`Tx`、事务和驱动 |
 | [7. 仓储](docs/zh/07-repository.md) | 如何在 Plexus 之上实现仓储模式 |
-| [8. 模式与迁移](docs/zh/08-schema.md) | 使用 `plexus-kit` 从同一组注解生成 DDL |
+| [8. 模式与迁移](docs/zh/08-schema.md) | 使用 `plexus-cli` 从同一组注解生成 DDL |
 | [9. 设计笔记](docs/zh/09-design.md) | 类型设计的缘由和当前局限 |
 
 ## 包结构
@@ -177,8 +177,7 @@ classDiagram
 src/*.mbt           核心库，包含表达式、投影、查询、DML 和 SQL 生成
 src/gen/            解析实体注解，生成中间表示和列句柄
 src/ddl/            从中间表示生成快照、差异和 DDL
-src/kit/            配置和迁移规划，由纯函数处理
-src/kit/plexus-kit/    CLI (plexus-kit)
+plexus-cli/         CLI 模块，包含配置和迁移规划
 src/driver/sqlite/  SQLite 驱动
 src/driver/postgres/ PostgreSQL 驱动
 src/driver/fake/    记录调用的测试驱动，用于测试仓储

@@ -1,9 +1,11 @@
 import {
+  "moonbit-community/plexus",
   "moonbit-community/plexus/ddl",
   "moonbit-community/plexus/gen",
-  "moonbit-community/plexus/kit",
+  "moonbitlang/core/argparse",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
 }
 
 pkgtype(kind: "executable")

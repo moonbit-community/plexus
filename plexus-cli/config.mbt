@@ -1,6 +1,6 @@
 ///|
 #derive(Debug)
-pub(all) suberror KitError {
+priv suberror MigrationError {
   /// `plexus.json` could not be read.
   BadConfig(reason~ : String)
   /// `meta/_journal.json` could not be read.
@@ -15,8 +15,7 @@ pub(all) suberror KitError {
 /// A file rather than flags, for the same reason drizzle has one: every
 /// command needs the same three answers, and a repository should not depend on
 /// each developer typing them the same way.
-#derive(Debug, Eq)
-pub(all) struct Config {
+priv struct Config {
   dialect : @plexus.Dialect
   /// Files or directories to scan for `#plexus.table` declarations.
   schema : Array[String]
@@ -26,11 +25,11 @@ pub(all) struct Config {
 
 ///|
 /// The name looked for when `--config` is not given.
-pub const CONFIG_FILE = "plexus.json"
+const CONFIG_FILE = "plexus.json"
 
 ///|
 /// What a project gets without a config file.
-pub fn Config::new() -> Config {
+fn Config::new() -> Config {
   { dialect: Sqlite, schema: ["src"], out: "migrations", }
 }
 
@@ -39,7 +38,7 @@ pub fn Config::new() -> Config {
 ///
 /// Every key is optional: a project that only overrides `schema` should not
 /// have to restate the defaults.
-pub fn Config::from_json_string(text : String) -> Config raise KitError {
+fn Config::from_json_string(text : String) -> Config raise MigrationError {
   let json = @json.parse(text) catch {
     e => raise BadConfig(reason="not valid JSON: \{e}")
   }
@@ -79,8 +78,8 @@ pub fn Config::from_json_string(text : String) -> Config raise KitError {
 }
 
 ///|
-/// Render a config file, for `plexus-kit init`.
-pub fn Config::to_json_string(self : Config) -> String {
+/// Render a config file, for `plexus-cli init`.
+fn Config::to_json_string(self : Config) -> String {
   let schema = self.schema.map(s => "\n    \{quote(s)}").join(",")
   let list = if self.schema.is_empty() { "[]" } else { "[\{schema}\n  ]" }
   "{\n" +
@@ -107,7 +106,7 @@ fn quote(s : String) -> String {
 }
 
 ///|
-pub impl Show for KitError with fn output(self, logger) {
+impl Show for MigrationError with fn output(self, logger) {
   logger.write_string(
     match self {
       BadConfig(reason~) => "\{CONFIG_FILE}: \{reason}"

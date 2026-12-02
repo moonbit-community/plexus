@@ -4,11 +4,11 @@
 
 The same annotations that produce column handles also produce the database
 schema. The row type is the single definition; the DDL is derived from it, and
-`plexus-kit` works out what changed since last time.
+`plexus-cli` works out what changed since last time.
 
 ## Configuration
 
-The example configuration lives in `e2etests/plexus.json`. `plexus-kit`
+The example configuration lives in `e2etests/plexus.json`. `plexus-cli`
 resolves relative paths from the working directory.
 
 ```json
@@ -20,20 +20,20 @@ resolves relative paths from the working directory.
 ```
 
 Every key is optional. `--schema`, `--out` and `--dialect` override the file for
-one run, and `plexus-kit init` writes a starting config.
+one run, and `plexus-cli init` writes a starting config.
 
 ## Commands
 
 ```bash
-plexus-kit status      show the diff against the last snapshot, writing nothing
-plexus-kit generate    write the next migration from that diff
-plexus-kit ddl         print CREATE statements for the whole schema
-plexus-kit codegen     regenerate the .g.mbt companions
-plexus-kit init        write plexus.json and migrations/
+plexus-cli status      show the diff against the last snapshot, writing nothing
+plexus-cli generate    write the next migration from that diff
+plexus-cli ddl         print CREATE statements for the whole schema
+plexus-cli codegen     regenerate the .g.mbt companions
+plexus-cli init        write plexus.json and migrations/
 ```
 
 For the examples in this repository, enter `e2etests/` and run
-`moon run ../src/kit/plexus-kit -- <subcommand>`.
+`moon run ../plexus-cli -- <subcommand>`.
 
 ## What it writes
 
@@ -56,13 +56,13 @@ changelog. `--name` overrides them.
 
 ```
 $ cd e2etests
-$ moon run ../src/kit/plexus-kit -- status
+$ moon run ../plexus-cli -- status
   add column users.nickname
-run `plexus-kit generate` to write the migration
+run `plexus-cli generate` to write the migration
 
-$ moon run ../src/kit/plexus-kit -- generate
+$ moon run ../plexus-cli -- generate
   add column users.nickname
-plexus-kit: wrote migrations/0001_add_column_users_nickname.sql
+plexus-cli: wrote migrations/0001_add_column_users_nickname.sql
 ```
 
 ```sql
