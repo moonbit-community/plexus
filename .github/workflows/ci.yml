@@ -41,3 +41,15 @@ jobs:
       # Nothing here wants a service container.
       - name: Test
         run: moon test --deny-warn
+
+      - name: Verify generated E2E fixtures
+        run: |
+          for target in native wasm; do
+            node scripts/e2etests.mjs --target "$target"
+            changes=$(git status --porcelain --untracked-files=all -- e2etests/)
+            if [ -n "$changes" ]; then
+              printf 'E2E fixtures changed after regeneration with %s\n%s\n' "$target" "$changes"
+              git diff -- e2etests/
+              exit 1
+            fi
+          done
