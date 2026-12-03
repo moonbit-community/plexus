@@ -236,6 +236,56 @@ async test "writes report how many rows they touched" {
 }
 
 ///|
+async test "update groups an OR predicate before applying another filter" {
+  @sqlite.with_connection(":memory:", db => {
+    schema(db)
+    ddl(
+      db,
+      (
+        #|INSERT INTO items (id, name, price) VALUES
+        #|  (1, 'one', 1), (2, 'two', 2), (3, 'three', 3)
+      ),
+    )
+    let updated = @plexus.update(items(), i => i.id.eq(1) | i.id.eq(2))
+      .set(i => i.name, "updated")
+      .filter(i => i.price.gte(2.0))
+      .run(db)
+    assert_eq(updated, 1)
+
+    let rows = @plexus.from(items())
+      .map(i => @plexus.sel2(i.id, i.name))
+      .order_by(i => [i.id.asc()])
+      .run(db)
+    assert_eq(rows, [(1, "one"), (2, "updated"), (3, "three")])
+  })
+}
+
+///|
+async test "delete groups multiple OR predicates across filters" {
+  @sqlite.with_connection(":memory:", db => {
+    schema(db)
+    ddl(
+      db,
+      (
+        #|INSERT INTO items (id, name, price) VALUES
+        #|  (1, 'one', 1), (2, 'two', 2), (3, 'three', 3), (4, 'four', 4)
+      ),
+    )
+    let deleted = @plexus.delete(items(), i => i.id.eq(1) | i.id.eq(2))
+      .filter(i => i.price.lte(2.0) | i.id.eq(3))
+      .filter(i => i.id.gte(2))
+      .run(db)
+    assert_eq(deleted, 1)
+
+    let remaining = @plexus.from(items())
+      .map(i => @plexus.sel(i.id))
+      .order_by(i => [i.id.asc()])
+      .run(db)
+    assert_eq(remaining, [1, 3, 4])
+  })
+}
+
+///|
 /// The transaction combinator's contract, against a database that really does
 /// undo the work.
 async test "a rolled back transaction leaves nothing behind" {
