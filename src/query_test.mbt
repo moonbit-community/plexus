@@ -95,6 +95,34 @@ test "multiple filters are ANDed" {
 }
 
 ///|
+test "sqlite select groups an OR predicate when another filter is added" {
+  let query = @plexus.from(users())
+    |> @plexus.Query::filter(u => u.age.gte(18) | u.name.eq("admin"))
+  let (sql, params) = query.to_sql(dialect=Sqlite)
+  assert_eq(
+    sql,
+    (
+      #|SELECT u."id", u."name"
+      #|  FROM "users" AS u
+      #| WHERE u."age" >= ? OR u."name" = ?
+    ),
+  )
+  assert_eq(params, [VInt(18), VText("admin")])
+
+  let (sql, params) = query.filter(u => u.id.eq(7)).to_sql(dialect=Sqlite)
+  assert_eq(
+    sql,
+    (
+      #|SELECT u."id", u."name"
+      #|  FROM "users" AS u
+      #| WHERE (u."age" >= ? OR u."name" = ?)
+      #|   AND u."id" = ?
+    ),
+  )
+  assert_eq(params, [VInt(18), VText("admin"), VInt(7)])
+}
+
+///|
 test "params follow textual order" {
   let (_, params) = (@plexus.from(users())
   |> @plexus.Query::filter(u => u.age.gte(18))

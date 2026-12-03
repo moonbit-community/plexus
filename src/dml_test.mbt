@@ -104,6 +104,23 @@ test "update accumulates filters" {
 }
 
 ///|
+test "postgres update groups an initial OR predicate" {
+  let (sql, params) = (@plexus.update(users(), u => u.id.eq(7) | u.id.eq(9))
+  |> @plexus.Update::set(u => u.name, "bob")
+  |> @plexus.Update::filter(u => u.age.gte(18))).to_sql(dialect=Postgres)
+  assert_eq(
+    sql,
+    (
+      #|UPDATE "users" AS u
+      #|    SET "name" = $1
+      #|  WHERE (u."id" = $2 OR u."id" = $3)
+      #|    AND u."age" >= $4
+    ),
+  )
+  assert_eq(params, [VText("bob"), VInt(7), VInt(9), VInt(18)])
+}
+
+///|
 test "update without an assignment is rejected" {
   try {
     let _ = @plexus.update(users(), u => u.id.eq(7)).to_sql()
@@ -146,6 +163,23 @@ test "delete requires a predicate" {
       #|[VInt(7)]
     ),
   )
+}
+
+///|
+test "postgres delete groups an appended OR predicate" {
+  let (sql, params) = (@plexus.delete(users(), u => u.age.gte(18))
+  |> @plexus.Delete::filter(u => u.id.eq(7) | u.id.eq(9))).to_sql(
+    dialect=Postgres,
+  )
+  assert_eq(
+    sql,
+    (
+      #|DELETE FROM "users" AS u
+      #|  WHERE u."age" >= $1
+      #|    AND (u."id" = $2 OR u."id" = $3)
+    ),
+  )
+  assert_eq(params, [VInt(18), VInt(7), VInt(9)])
 }
 
 ///|
