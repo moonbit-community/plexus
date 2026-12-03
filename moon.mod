@@ -19,7 +19,7 @@ preferred_target = "native"
 
 description = "A thin, type-safe SQL toolkit for MoonBit"
 
-source = "src"
+source = "plexus"
 
 import {
   "moonbitlang/parser@0.4.9",

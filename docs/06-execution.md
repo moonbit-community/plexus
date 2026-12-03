@@ -193,9 +193,9 @@ not fitting the type the entity declared for it.
 
 | Package | Backing library |
 |---|---|
-| `@fake` (`src/driver/fake`) | none — records statements, replays canned rows |
-| `@sqlite` (`src/driver/sqlite`) | [`moonbit-community/sqlite3`](https://github.com/moonbit-community/sqlite3.mbt) |
-| `@postgres` (`src/driver/postgres`) | [`moonbit-community/postgres`](https://github.com/moonbit-community/postgres.mbt) |
+| `@fake` (`plexus/driver/fake`) | none — records statements, replays canned rows |
+| `@sqlite` (`plexus/driver/sqlite`) | [`moonbit-community/sqlite3`](https://github.com/moonbit-community/sqlite3.mbt) |
+| `@postgres` (`plexus/driver/postgres`) | [`moonbit-community/postgres`](https://github.com/moonbit-community/postgres.mbt) |
 
 ```moonbit
 @sqlite.with_connection(":memory:", db => {
