@@ -173,14 +173,16 @@ classDiagram
 
 ## 开发
 
+在仓库根目录运行以下命令，覆盖 `moon.work` 中的三个模块。
+
 ```bash
-moon check      # 型検査
+moon check      # 类型检查
 moon test       # 运行测试
-moon fmt        # 整形
-moon info       # .mbti 更新
+moon fmt        # 格式化
+moon info       # 更新 .mbti
 ```
 
-仓库中的 Markdown 代码块位于模块的 `source = "plexus"` 目录之外。若要对它们进行类型检查，可将文件放入 `plexus/` 下的 MoonBit 包中，并使用 `.mbt.md` 扩展名。
+若要对文档示例进行类型检查，可将示例保存为 `plexus/` 下的 MoonBit 包中的 `.mbt.md` 文件。
 
 ## 许可证
 

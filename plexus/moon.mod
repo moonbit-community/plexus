@@ -19,8 +19,6 @@ preferred_target = "native"
 
 description = "A thin, type-safe SQL toolkit for MoonBit"
 
-source = "plexus"
-
 import {
   "moonbitlang/parser@0.4.9",
   "moonbit-community/sqlite3@0.2.5",

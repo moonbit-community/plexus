@@ -198,6 +198,9 @@ exists only to keep comparisons honest.
 
 ## Development
 
+Run these commands from the repository root to work with all three modules in
+`moon.work`.
+
 ```bash
 moon check      # type check
 moon test       # tests
@@ -205,9 +208,8 @@ moon fmt        # format
 moon info       # refresh .mbti
 ```
 
-The code blocks in this repository's Markdown are not type-checked: checking
-them would mean keeping each file as `.mbt.md` inside a package under `plexus/`,
-and files outside the module's `source = "plexus"` are not covered.
+To type-check a documentation example with the library, save it as an `.mbt.md`
+file inside a MoonBit package under `plexus/`.
 
 ## License
 

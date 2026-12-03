@@ -1,5 +1,5 @@
 members = [
-  ".",
+  "./plexus",
   "./e2etests",
   "./plexus-cli",
 ]
