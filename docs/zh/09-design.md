@@ -98,7 +98,7 @@ flowchart LR
 | `entities.mbt` 中的 `User` | 直接使用生成的表 |
 | `orders.mbt` 中的 `OrderRow` 和 `Order` | 通过 `table_of` 映射行类型与领域和类型 |
 
-其他用法可在对应测试中找到。连接、`Nullable`、`map_cols` 和 `split2` 见 `src/join_test.mbt`。聚合见 `src/reducer_test.mbt`。嵌套事务见 `src/driver/fake/fake_test.mbt` 和使用实际 SQLite 数据库的 `src/driver/sqlite/sqlite_test.mbt`。
+其他用法可在对应测试中找到。连接、`Nullable`、`map_cols` 和 `split2` 见 `plexus/join_test.mbt`。聚合见 `plexus/reducer_test.mbt`。嵌套事务见 `plexus/driver/fake/fake_test.mbt` 和使用实际 SQLite 数据库的 `plexus/driver/sqlite/sqlite_test.mbt`。
 
 ## 生成器
 

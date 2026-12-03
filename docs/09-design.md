@@ -122,9 +122,9 @@ exist so that the unfiltered case is visible at the call site by name.
 
 Everything else worth demonstrating is pinned where it is implemented rather
 than duplicated here: joins, `Nullable`, `map_cols` and `split2` in
-`src/join_test.mbt`; aggregation in `src/reducer_test.mbt`; nested
-transactions in `src/driver/fake/fake_test.mbt` and against a real database in
-`src/driver/sqlite/sqlite_test.mbt`.
+`plexus/join_test.mbt`; aggregation in `plexus/reducer_test.mbt`; nested
+transactions in `plexus/driver/fake/fake_test.mbt` and against a real database in
+`plexus/driver/sqlite/sqlite_test.mbt`.
 
 ## About the generator
 

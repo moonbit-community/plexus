@@ -29,7 +29,7 @@ SELECT u."name"
 
 - **查询构建与执行分离。** 查询本身是一个值，组装完成后可以单独执行。项目的范围限于 SQL 查询构建，不包含 ORM 的标识映射、延迟加载或变更跟踪。
 - **列具有类型。** `Column[T]` 携带幻影类型 `T`。例如，`Column[Int]` 的比较条件不能接收字符串，`Column[String]` 也不能求和。
-- **支持不同数据库。** Plexus 生成 SQL 文本和有序参数列表，由驱动执行。`src/driver` 提供 SQLite、PostgreSQL 和记录调用的测试驱动。
+- **支持不同数据库。** Plexus 生成 SQL 文本和有序参数列表，由驱动执行。`plexus/driver` 提供 SQLite、PostgreSQL 和记录调用的测试驱动。
 - **生成可读的 MoonBit 源码。** 生成结果可以直接阅读和比较差异，运行时无需反射。
 - **从同一份定义生成数据库模式。** `plexus-cli` 将实体与上一次的快照比较后写出迁移，无需连接数据库。
 
@@ -180,7 +180,7 @@ moon fmt        # 整形
 moon info       # .mbti 更新
 ```
 
-仓库中的 Markdown 代码块位于模块的 `source = "src"` 目录之外。若要对它们进行类型检查，可将文件放入 `src/` 下的 MoonBit 包中，并使用 `.mbt.md` 扩展名。
+仓库中的 Markdown 代码块位于模块的 `source = "plexus"` 目录之外。若要对它们进行类型检查，可将文件放入 `plexus/` 下的 MoonBit 包中，并使用 `.mbt.md` 扩展名。
 
 ## 许可证
 

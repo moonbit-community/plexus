@@ -158,9 +158,9 @@ pub(all) suberror DbError {
 
 | 包 | 依赖 |
 |---|---|
-| `@fake`（`src/driver/fake`） | 无数据库依赖。记录执行语句并返回预设结果 |
-| `@sqlite`（`src/driver/sqlite`） | [`moonbit-community/sqlite3`](https://github.com/moonbit-community/sqlite3.mbt) |
-| `@postgres`（`src/driver/postgres`） | [`moonbit-community/postgres`](https://github.com/moonbit-community/postgres.mbt) |
+| `@fake`（`plexus/driver/fake`） | 无数据库依赖。记录执行语句并返回预设结果 |
+| `@sqlite`（`plexus/driver/sqlite`） | [`moonbit-community/sqlite3`](https://github.com/moonbit-community/sqlite3.mbt) |
+| `@postgres`（`plexus/driver/postgres`） | [`moonbit-community/postgres`](https://github.com/moonbit-community/postgres.mbt) |
 
 ```moonbit
 @sqlite.with_connection(":memory:", db => {

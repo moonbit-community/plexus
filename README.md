@@ -42,7 +42,7 @@ come back.
   summed.
 - **Database-agnostic.** plexus produces SQL text plus an ordered parameter
   list. Anything that can run that pair is a driver; SQLite, PostgreSQL and a
-  recording fake ship in `src/driver`.
+  recording fake ship in `plexus/driver`.
 - **Generated, not reflected.** The generator emits ordinary MoonBit source you
   can read and diff. Nothing is discovered at runtime.
 - **The schema comes from the same source.** `plexus-cli` diffs your entities
@@ -206,8 +206,8 @@ moon info       # refresh .mbti
 ```
 
 The code blocks in this repository's Markdown are not type-checked: checking
-them would mean keeping each file as `.mbt.md` inside a package under `src/`,
-and files outside the module's `source = "src"` are not covered.
+them would mean keeping each file as `.mbt.md` inside a package under `plexus/`,
+and files outside the module's `source = "plexus"` are not covered.
 
 ## License
 
