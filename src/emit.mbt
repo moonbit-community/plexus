@@ -107,7 +107,9 @@ fn Emitter::where_clause(
   wheres : Array[RawExpr],
   indent~ : String,
 ) -> String {
-  guard wheres.length() > 0 else { "" }
-  let conditions = wheres.map(w => self.expr(w))
+  let count = wheres.length()
+  guard count > 0 else { "" }
+  let parent = if count == 1 { 0 } else { prec(BinOp::And) }
+  let conditions = wheres.map(w => self.expr(w, parent~))
   "\n\{indent}WHERE " + conditions.join("\n\{indent}  AND ")
 }
