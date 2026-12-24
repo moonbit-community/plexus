@@ -1,11 +1,11 @@
-// Values on the wire, and the traits that move MoonBit types across it.
+// Wire values and conversion traits between MoonBit types and SQL.
 //
-// `SqlEncode` and `SqlDecode` are the two directions. `SqlOrd` and `SqlNum`
-// are markers that carry no methods: they exist only to keep an operator from
-// being offered on a type SQL cannot apply it to.
+// `SqlEncode` and `SqlDecode` handle serialization; `SqlOrd` and `SqlNum`
+// are empty marker traits restricting comparison and arithmetic operators to
+// types SQL supports.
 
 ///|
-/// A value as it travels to or from the database.
+/// A value sent to or received from the database.
 #derive(Debug, Eq)
 pub(all) enum SqlValue {
   VNull
@@ -17,7 +17,7 @@ pub(all) enum SqlValue {
 }
 
 ///|
-/// SQL dialect. The two differ in how a placeholder is spelled.
+/// SQL dialect, controlling parameter placeholder syntax.
 #derive(Debug, Eq)
 pub(all) enum Dialect {
   Sqlite
@@ -25,7 +25,7 @@ pub(all) enum Dialect {
 }
 
 ///|
-/// A stored value did not fit the type the entity declared for it.
+/// Error raised when a database value cannot be decoded into the expected type.
 #derive(Debug)
 pub(all) suberror DecodeError {
   MissingColumn(String)
@@ -34,30 +34,29 @@ pub(all) suberror DecodeError {
 }
 
 ///|
-/// How a MoonBit value is written to a column.
+/// Encodes a MoonBit value as a `SqlValue`.
 pub(open) trait SqlEncode {
   fn to_sql_value(Self) -> SqlValue
 }
 
 ///|
-/// How a column is read back into a MoonBit value.
+/// Decodes a `SqlValue` into a MoonBit value.
 ///
-/// The second argument is the column's name, carried only so that a failure
-/// can say which column it came from.
+/// The second argument is the column name, used in `DecodeError` messages.
 pub(open) trait SqlDecode {
   fn decode(SqlValue, String) -> Self raise DecodeError
 }
 
 ///|
-/// Marker trait for types SQL will order: `gt`, `gte`, `lt`, `lte`, `asc`,
-/// `desc`. No methods — it is a constraint, not an interface.
+/// Marker trait for types that support SQL ordering (`gt`, `gte`, `lt`, `lte`,
+/// `asc`, `desc`).
 pub(open) trait SqlOrd {}
 
 ///|
-/// Marker trait for types SQL will do arithmetic on.
+/// Marker trait for numeric types that support SQL arithmetic (`sum`, `avg`).
 ///
-/// Narrower than `SqlOrd` on purpose: `sum` and `avg` need a number, not
-/// merely something orderable, so a `Column[String]` cannot be summed.
+/// Narrower than `SqlOrd` so non-numeric orderable types like `String` cannot
+/// be summed or averaged.
 pub(open) trait SqlNum {}
 
 ///|
@@ -86,10 +85,7 @@ pub impl SqlEncode for Double with fn to_sql_value(self) {
 }
 
 ///|
-/// A nullable column writes `NULL` for `None`.
-///
-/// The mirror of the `SqlDecode for T?` instance: without it, an entity with
-/// any optional field cannot be inserted.
+/// Encode `None` as SQL `NULL` and `Some(x)` using `T`'s encoder.
 pub impl[T : SqlEncode] SqlEncode for T? with fn to_sql_value(self) {
   match self {
     None => VNull
@@ -114,8 +110,8 @@ pub impl SqlDecode for String with fn decode(v, k) {
 }
 
 ///|
-/// Numbers arrive as whichever of the two numeric shapes the driver chose, so
-/// an integral column read as a `Double` is accepted rather than rejected.
+/// Accept both `VDouble` and `VInt` so integer columns can be decoded as
+/// `Double` regardless of the numeric variant returned by the driver.
 pub impl SqlDecode for Double with fn decode(v, k) {
   match v {
     VDouble(d) => d
@@ -134,7 +130,7 @@ pub impl SqlDecode for Bool with fn decode(v, k) {
 }
 
 ///|
-/// NULL is the absent value; anything else goes through `T`'s own decoder.
+/// Decode SQL `NULL` as `None` and any other value using `T`'s decoder.
 pub impl[T : SqlDecode] SqlDecode for T? with fn decode(v, k) {
   match v {
     VNull => None
@@ -155,10 +151,8 @@ pub impl SqlOrd for String
 pub impl SqlOrd for Double
 
 ///|
-/// A nullable column is still orderable and comparable.
-///
-/// SQL happily sorts by a column that holds NULLs, so refusing `T?` here would
-/// reject ordinary queries like `ORDER BY submitted_at DESC`.
+/// Nullable columns remain orderable and comparable (for example,
+/// `ORDER BY submitted_at DESC`).
 pub impl[T : SqlOrd] SqlOrd for T?
 
 ///|

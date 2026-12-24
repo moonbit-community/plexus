@@ -1,13 +1,13 @@
 ///|
-/// A driver that records what it was asked to run and replays canned results.
+/// In-memory test driver that records executed statements and replays scripted
+/// results.
 ///
-/// It exercises plexus's own layer — SQL text, parameter order, decoding,
-/// transaction bracketing — without pulling in a real database. It is not a
-/// SQL engine and does not pretend to be one, so the results it hands back are
-/// whatever the test supplied, in the order the test supplied them.
+/// Exercises SQL generation, parameter ordering, row decoding, and transaction
+/// bracketing without a real database. It does not interpret SQL; it returns
+/// the scripted results in order.
 ///
-/// The same reasoning applies outside plexus: a repository written against
-/// `@plexus.Driver` can be tested against this rather than against a database.
+/// Repositories written against `@plexus.Driver` can also use `FakeDb` for
+/// unit tests.
 pub struct FakeDb {
   /// What the driver was asked to do, in order.
   log : Array[String]
@@ -25,12 +25,11 @@ pub struct FakeDb {
 }
 
 ///|
-/// Build a fake connection.
+/// Create a fake connection with optional scripted `results` for `query` and
+/// `counts` for `execute`.
 ///
-/// `results` feeds `query` and `counts` feeds `execute`, each consumed one
-/// entry per call; running past the end yields an empty result set and a row
-/// count of zero rather than failing, so a test only has to spell out the
-/// statements it cares about.
+/// Each call consumes one entry; once exhausted, `query` returns `[]` and
+/// `execute` returns `0`.
 pub fn FakeDb::new(
   results~ : Array[Array[Array[@plexus.SqlValue]]] = [],
   counts~ : Array[Int32] = [],
@@ -48,14 +47,12 @@ pub fn FakeDb::new(
 }
 
 ///|
-/// Arm a statement to fail with `message`.
+/// Configure a statement to fail with `message` after `after` succeeding
+/// statements.
 ///
-/// `after` is how many statements to let through first, so a test can break
-/// the second write of a transaction rather than the first and still watch the
-/// rollback go out. The failure is one shot: it is consumed by the statement it
-/// breaks. `begin`, `commit` and `rollback` are not statements and are neither
-/// counted nor failed — a rollback that could itself fail would drown out the
-/// error under test.
+/// The failure triggers once and then clears. `begin`, `commit`, and
+/// `rollback` are not counted and do not trigger the failure so rollback
+/// behavior can be tested cleanly.
 pub fn FakeDb::fail(
   self : FakeDb,
   message : String,
@@ -66,7 +63,7 @@ pub fn FakeDb::fail(
 }
 
 ///|
-/// Consume a pending failure, if one was armed.
+/// Trigger the armed failure if its countdown has reached zero.
 fn FakeDb::check(self : FakeDb, sql : String) -> Unit raise @plexus.DbError {
   match self.fail_in {
     None => ()
@@ -79,7 +76,7 @@ fn FakeDb::check(self : FakeDb, sql : String) -> Unit raise @plexus.DbError {
 }
 
 ///|
-/// Collapse a statement onto one line so the log stays readable.
+/// Normalize a SQL statement onto a single line for readable test logs.
 fn one_line(sql : String) -> String {
   let parts = sql.split("\n").map(s => s.trim().to_owned()).to_array()
   let buf = StringBuilder()

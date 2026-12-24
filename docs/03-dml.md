@@ -1,9 +1,10 @@
-# 3. DML — writing
+# 3. DML
 
 [← Query](02-query.md) · [JOIN →](04-join.md)
 
-Three statement types, built the same way a `Query` is: as a value, from a
-`Table`, running nothing until `run` is called.
+Write operations use three statement types (`Insert`, `Update`, and `Delete`).
+Like `Query`, each is built as a value from a `Table` and does not touch the
+database until `run` is called.
 
 ## The types
 
@@ -30,10 +31,10 @@ pub struct Delete[Cols] {
 }
 ```
 
-`Insert` carries no `Cols`: by the time a row has been encoded through the
-table's `Binding`, there is nothing left to write a typed expression against.
-`Update` and `Delete` keep theirs, because their predicates and assignments are
-written against the same handles the query builder uses.
+`Insert` does not carry `Cols`, because rows are encoded immediately through the
+table's `Binding` and no further column expressions are needed. `Update` and
+`Delete` keep `Cols` so their predicates and assignments use the same typed
+column handles as queries.
 
 ## Constructors
 
@@ -49,9 +50,9 @@ pub fn[C, R] delete(Table[C, R], (C) -> Expr[Bool]) -> Delete[C]
 pub fn[C, R] delete_all(Table[C, R]) -> Delete[C]
 ```
 
-**`update` and `delete` take the predicate as a required argument.** As a step
-in a chain it could be forgotten, and forgetting it rewrites the whole table.
-To target every row you call `update_all` or `delete_all` and say so by name.
+`update` and `delete` **require a predicate argument up front** so you cannot
+accidentally omit a `WHERE` clause and modify the entire table. When you
+intentionally want to affect every row, call `update_all` or `delete_all`.
 
 ```moonbit
 @plexus.insert(User::table(), user)
@@ -76,7 +77,7 @@ DELETE FROM "users" AS u
   WHERE u."age" < ?
 ```
 
-### What the writes do
+### Examples
 
 Starting from:
 
@@ -86,8 +87,8 @@ Starting from:
 | 2 | bob | 17 | *NULL* |
 | 3 | carol | 42 | *NULL* |
 
-`update(users(), u => u.id.eq(2)) |> set(u => u.name, "robert")` —
-parameters `["robert", 2]`, and `run` returns `1`:
+`update(users(), u => u.id.eq(2)) |> set(u => u.name, "robert")` binds
+parameters `["robert", 2]` and `run` returns `1`:
 
 | id | name | age | deleted_at |
 |---:|------|----:|------------|
@@ -95,24 +96,24 @@ parameters `["robert", 2]`, and `run` returns `1`:
 | 2 | **robert** | 17 | *NULL* |
 | 3 | carol | 42 | *NULL* |
 
-`delete(users(), u => u.age.lt(18))` — parameters `[18]`, and `run`
-returns `1`:
+`delete(users(), u => u.age.lt(18))` binds parameters `[18]` and `run` returns
+`1`:
 
 | id | name | age | deleted_at |
 |---:|------|----:|------------|
 | 1 | alice | 30 | *NULL* |
 | 3 | carol | 42 | *NULL* |
 
-Note the parameter order in the UPDATE: `"robert"` comes before `2` even though
-the predicate was supplied first, because SET precedes WHERE in the text and
-the parameter list always follows the text.
+**Parameter order in `UPDATE`:** `"robert"` precedes `2` even though the
+predicate was passed to the constructor first, because `SET` appears before
+`WHERE` in the generated SQL and parameters always follow textual order.
 
-`insert_many` emits one statement rather than N, which keeps the parameters in
-a single ordered list — what a driver needs to bind them.
+`insert_many` generates a single multi-row `INSERT` statement with all
+parameters in one ordered list, which drivers can bind in a single execution.
 
 `insert_except` drops named columns from the table's binding while keeping
-declaration order. The usual reason is an auto-increment primary key: the
-entity carries an `id` field, but the INSERT must let the database assign it.
+declaration order. The usual reason is an auto-increment primary key: the entity
+carries an `id` field, but the `INSERT` must let the database assign it.
 
 ## Refining
 
@@ -122,9 +123,9 @@ pub fn[C] Update::filter(Update[C], (C) -> Expr[Bool]) -> Update[C]
 pub fn[C] Delete::filter(Delete[C], (C) -> Expr[Bool]) -> Delete[C]
 ```
 
-`set` selects the column from the table's handles, so the value's type has to
-match the column's. Extra `filter`s are ANDed onto whatever the constructor
-already put there.
+`set` picks the target column from the table's handles, so the compiler checks
+that the value's type matches the column's type. Additional `filter` calls are
+combined with `AND` alongside the initial predicate.
 
 ## Building the statement
 
@@ -134,13 +135,13 @@ pub fn[C] Update::to_sql(Update[C], dialect? : Dialect) -> (String, Array[SqlVal
 pub fn[C] Delete::to_sql(Delete[C], dialect? : Dialect) -> (String, Array[SqlValue])
 ```
 
-`Delete::to_sql` does not raise: a delete with no predicate is `delete_all`,
-which is a legal statement, so there is nothing left for it to reject.
+`Delete::to_sql` does not raise an error because even a `DELETE` without a
+predicate (`delete_all`) is valid SQL.
 
-In `Update`, SET comes before WHERE in the text, so its parameters are emitted
-first — keeping the list in textual order.
+In `Update::to_sql`, `SET` precedes `WHERE` in the SQL text, so assignment
+parameters are emitted before predicate parameters.
 
-## What is rejected
+## Statement errors
 
 | Situation | Error |
 |---|---|
@@ -149,14 +150,15 @@ first — keeping the list in textual order.
 | UPDATE built without any assignment | `EmptyUpdate(table~)` |
 | two tables in one query claiming the same alias | `DuplicateAlias(tbl~)` |
 
-All four are `StatementError`: the statement is malformed, independently of
-anything the database might say. Failures that come *from* the database are
-`DbError` — see [chapter 6](06-execution.md).
+All four cases raise `StatementError` before any database call is made. Errors
+returned by the database itself are reported as `DbError`; see
+[chapter 6](06-execution.md).
 
-## Over a domain-typed table
+## Writing to a domain-typed table
 
-`insert` takes the table's `R`, so a table built with `table_of` accepts domain
-values directly and flattens them through `Binding::contramap` on the way out.
+`insert` accepts values of the table's row type `R`. For a table built with
+`table_of`, you pass domain values directly and `Binding::contramap` converts
+them to row values.
 
 ```moonbit
 @plexus.insert(orders(), Submitted(id=2, items=1, submitted_at="2026-08-01"))
@@ -167,8 +169,8 @@ INSERT INTO "orders" ("id", "items", "status", "submitted_at", "tracking")
  VALUES (?, ?, ?, ?, ?)
 ```
 
-The nulls the row needs are supplied by `Order::to_row`, in one place, rather
-than being scattered across call sites.
+`Order::to_row` supplies the required `NULL` values in one place instead of
+repeating them at every call site.
 
 ---
 

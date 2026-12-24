@@ -1,9 +1,8 @@
 ///|
-/// An ordered JSON value.
+/// Ordered JSON value used for deterministic snapshot serialization.
 ///
-/// `Json`'s object is a `Map`, whose iteration order is not something a file
-/// committed to git should depend on. Snapshots are diffed by humans in code
-/// review, so the writer keeps its own field order.
+/// `Json` objects use `Map`, whose iteration order is unspecified. Keeping
+/// explicit entry order produces stable diffs in git.
 priv enum J {
   Str(String)
   Bool_(Bool)
@@ -77,7 +76,7 @@ fn quote(s : String) -> String {
 }
 
 ///|
-/// Four-digit lower-case hex, for `\uXXXX` escapes.
+/// Format an integer as four lowercase hex digits for `\uXXXX` escapes.
 fn pad4(n : Int32) -> String {
   let digits : Array[Char] = [
     '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
@@ -99,7 +98,7 @@ fn opt_str(v : String?) -> J {
 }
 
 ///|
-/// Render a snapshot as the JSON that gets written to `meta/NNNN_snapshot.json`.
+/// Serialize a snapshot to JSON for `meta/NNNN_snapshot.json`.
 pub fn Snapshot::to_json_string(self : Snapshot) -> String {
   let buf = StringBuilder()
   J::Obj([
@@ -156,11 +155,9 @@ fn index_json(i : IndexDef) -> J {
 }
 
 ///|
-/// Read a snapshot back from its JSON.
+/// Parse a snapshot from JSON.
 ///
-/// Every failure is a `BadSnapshot` carrying where it went wrong: a snapshot
-/// is machine-written but human-edited often enough that "invalid JSON" is not
-/// a useful thing to say.
+/// Raises `BadSnapshot` with field context on any parse or validation error.
 pub fn Snapshot::from_json_string(text : String) -> Snapshot raise DdlError {
   let json = @json.parse(text) catch {
     e => raise BadSnapshot(reason="not valid JSON: \{e}")

@@ -1,9 +1,8 @@
 ///|
-/// Turn the entities found in the schema sources into a snapshot.
+/// Lower parsed entity definitions into a dialect-specific snapshot.
 ///
-/// Every dialect-specific decision — what `Int64` is called, whether `Bool` is
-/// a type at all — is made here, once, so that everything downstream compares
-/// SQL against SQL.
+/// Dialect type mappings (such as `Int64` and `Bool`) are resolved here so
+/// downstream diffing compares SQL types directly.
 pub fn snapshot_of(
   specs : Array[@gen.EntitySpec],
   dialect~ : @plexus.Dialect,
@@ -54,9 +53,8 @@ fn column_of(
   {
     name: f.column,
     ty,
-    // A primary key is NOT NULL even when SQLite would tolerate otherwise:
-    // the row type says the field is always there, and the schema should not
-    // quietly permit a row the decoder cannot read.
+    // Primary keys are always marked NOT NULL so the database schema matches
+    // the non-optional MoonBit field type.
     not_null: !f.nullable || f.is_primary,
     primary_key: f.is_primary,
     autoincrement: f.autoincrement,
@@ -72,12 +70,10 @@ fn column_of(
 }
 
 ///|
-/// Map a MoonBit type to its column type, for the types plexus can store.
+/// Infer the SQL column type for a built-in MoonBit type.
 ///
-/// The table is deliberately no wider than `SqlValue`: a type that is not one
-/// of these has to state its storage with `#plexus.column(sql_type="...")`, because
-/// guessing what a wrapper type wraps is how a domain `UserId` ends up in a
-/// TEXT column.
+/// Only types supported by `SqlValue` are mapped; wrapper types must declare
+/// their column type explicitly via `#plexus.column(sql_type="...")`.
 pub fn infer_sql_type(ty : String, dialect : @plexus.Dialect) -> String? {
   let base = if ty.has_suffix("?") {
     ty[:ty.length() - 1].to_owned()
@@ -100,12 +96,11 @@ pub fn infer_sql_type(ty : String, dialect : @plexus.Dialect) -> String? {
 }
 
 ///|
-/// Compare two names the way a reader expects.
+/// Lexicographical string comparison.
 ///
-/// MoonBit's `Compare for String` is shortlex — it orders by length first — so
-/// sorting a snapshot with it puts `users` before `accounts`. That is stable,
-/// but a snapshot is read in review, and a table list that is not alphabetical
-/// looks like it is in no order at all.
+/// MoonBit's `Compare for String` uses shortlex order (length first), which
+/// sorts `users` before `accounts`. Alphabetical order keeps snapshot diffs
+/// predictable.
 fn lex_compare(a : String, b : String) -> Int32 {
   let n = if a.length() < b.length() { a.length() } else { b.length() }
   for i in 0..<n {

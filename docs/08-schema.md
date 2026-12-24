@@ -2,14 +2,14 @@
 
 [← Repository](07-repository.md) · [Design notes →](09-design.md)
 
-The same annotations that produce column handles also produce the database
-schema. The row type is the single definition; the DDL is derived from it, and
-`plexus-cli` works out what changed since last time.
+The same annotations that generate column handles also define the database
+schema. `plexus-cli` derives DDL from the annotated row types and computes
+migrations by comparing against the previous snapshot.
 
 ## Configuration
 
-The example configuration lives in `e2etests/annotated_schema/plexus.json`. `plexus-cli`
-resolves relative paths from the working directory.
+The example configuration lives in `e2etests/annotated_schema/plexus.json`.
+`plexus-cli` resolves relative paths from the working directory.
 
 ```json
 {
@@ -19,8 +19,8 @@ resolves relative paths from the working directory.
 }
 ```
 
-Every key is optional. `--schema`, `--out` and `--dialect` override the file for
-one run, and `plexus-cli init` writes a starting config.
+Every key is optional. `--schema`, `--out`, and `--dialect` override the config
+file for a single run, and `plexus-cli init` writes a starter config.
 
 ## Commands
 
@@ -35,7 +35,7 @@ plexus-cli init        write plexus.json and migrations/
 For the examples in this repository, enter `e2etests/annotated_schema/` and run
 `moon run ../../plexus-cli -- <subcommand>`.
 
-## What it writes
+## Generated migration files
 
 ```
 migrations/
@@ -47,12 +47,16 @@ migrations/
     0001_snapshot.json
 ```
 
-The diff is **against the previous snapshot, not against a database**. Nothing
-needs a connection to generate a migration, and CI gets the same answer you do.
-Snapshots are written with a fixed key order, so their diffs are reviewable.
+Diffs are computed against the previous snapshot rather than against a live
+database. Generating a migration does not require a database connection, and CI
+produces the same output as a local machine. Snapshots use a fixed key order so
+their diffs remain easy to review.
 
-File names come from the change itself, so the directory reads as a schema
-changelog. `--name` overrides them.
+Migration file names are derived from the detected change so the directory reads
+like a changelog. Use `--name` to override the generated name.
+
+For example, after adding `nickname : String?` to `User` in
+`e2etests/annotated_schema/entities.mbt`:
 
 ```
 $ cd e2etests/annotated_schema
@@ -71,7 +75,7 @@ ALTER TABLE "users" ADD "nickname" TEXT;
 
 ## Column types
 
-The inferred types are exactly the ones `SqlValue` can hold.
+Inferred SQL types cover the built-in types corresponding to `SqlValue`:
 
 | MoonBit | SQLite | PostgreSQL |
 |---|---|---|
@@ -83,8 +87,14 @@ The inferred types are exactly the ones `SqlValue` can hold.
 | `Bytes` | `BLOB` | `BYTEA` |
 | `T?` | the type of `T`, without `NOT NULL` | same |
 
-A wrapper type has to say what it stores. Guessing is how a new type around an
-`Int` quietly ends up in a `TEXT` column.
+DDL type mapping is separate from entity codecs
+([chapter 1](01-table.md#values-and-codecs)). `Int`, `Double`, `String`, and
+`Bool` implement both `SqlEncode` and `SqlDecode`, and `T?` delegates to `T`.
+`Int64` currently implements `SqlEncode` only, and `Bytes` implements neither.
+
+**Custom wrapper types must declare `sql_type=` explicitly.** Requiring an
+explicit type prevents a wrapper around `Int` from silently ending up in a
+`TEXT` column.
 
 ```moonbit
 #plexus.table(name="accounts", alias="a")
@@ -112,13 +122,13 @@ CREATE UNIQUE INDEX "idx_accounts_email" ON "accounts" ("email");
 
 ## Attributes
 
-These extend the table in [chapter 1](01-table.md); nothing here changes what
-the generated MoonBit looks like.
+These attributes extend the table in [chapter 1](01-table.md). They affect only
+DDL and migration generation, not the generated MoonBit code.
 
 | Attribute | On | Argument | Effect |
 |---|---|---|---|
 | `#plexus.index` | struct | `name=` | index name, defaulting to `idx_<table>_<columns>` |
-| | | `columns=` | the **fields** to index, comma-separated |
+| | | `columns=` | the fields to index, comma-separated |
 | | | `unique=` | `"true"` for a unique index |
 | `#plexus.column` | field | `sql_type=` | SQL type; required for a type `SqlValue` does not cover |
 | | | `default=` | SQL expression, emitted verbatim after `DEFAULT` |
@@ -127,23 +137,24 @@ the generated MoonBit looks like.
 | | | `references=` | a foreign key, written as `"tickets.id"` |
 | | | `on_delete=` / `on_update=` | `cascade`, `restrict`, `set null`, `set default`, `no action` |
 
-An index names fields rather than columns, so renaming a column with
-`#plexus.column(name=...)` does not silently break its index.
+Indexes reference MoonBit field names rather than SQL column names, so renaming
+a column with `#plexus.column(name=...)` does not break its index.
 
-It is `sql_type=` rather than `type=` because `moon fmt` rewrites
-`#plexus.column(type="...")` into `##plexus.column(...)`, which then fails to lex.
-Writing `type=` is rejected with that explanation rather than accepted and
-broken by the next person who formats the file.
+The type argument is named `sql_type=` instead of `type=` because `moon fmt`
+rewrites `#plexus.column(type="...")` into `##plexus.column(...)`, which then
+fails to lex. Writing `type=` is rejected with an error explaining this rather
+than breaking when the file is formatted.
 
-Nullability comes from **the type**, not from an attribute: `String?` is
-nullable, `String` is `NOT NULL`. An attribute that could override it would let
-the schema disagree with what the decoder already believes.
+**Nullability comes from the MoonBit type**, not from an attribute: `String?` is
+nullable, and `String` is `NOT NULL`. The one exception is `#plexus.id`: a
+primary key column is always emitted as `NOT NULL`, even when its field type is
+optional.
 
-## Living with SQLite
+## SQLite table rebuilds and statement ordering
 
-SQLite's `ALTER TABLE` can add and drop plain columns and nothing else. A type
-change, a new constraint, or dropping an indexed column leaves no option but to
-rebuild the table, so that is what comes out:
+SQLite's `ALTER TABLE` supports adding and dropping plain columns, but not type
+changes, new constraints, or dropping indexed columns. For those changes,
+`plexus-cli` emits a full table rebuild:
 
 ```sql
 PRAGMA foreign_keys=OFF;
@@ -163,43 +174,46 @@ ALTER TABLE "__new_accounts" RENAME TO "accounts";
 PRAGMA foreign_keys=ON;
 ```
 
-Statements are separated by `--> statement-breakpoint` rather than by `;`,
-because a `DEFAULT` expression or a trigger body contains semicolons of its own.
+Statements are separated by `--> statement-breakpoint` instead of `;`, because
+`DEFAULT` expressions and trigger bodies can contain semicolons of their own.
 
-`CREATE TABLE` statements are ordered so a table follows everything it
-references. SQLite would not mind — it resolves foreign keys lazily — but the
-file is also something a person reads.
+`CREATE TABLE` statements are ordered so each table appears after every table it
+references. SQLite resolves foreign keys lazily and does not require this
+order, but it makes the generated SQL easier to read.
 
-## Where it errs on the safe side
+## Safety checks and constraints
 
 | Situation | Behaviour |
 |---|---|
 | a column vanishing and another appearing | a drop and an add; renames are not guessed |
 | a new `NOT NULL` column with no default | refused, naming the column |
-| a column becoming `NOT NULL` | copied through `coalesce("col", <default>)` |
+| a column becoming `NOT NULL` | refused without `default=`; with a default, copied through `coalesce("col", <default>)` |
 | a wrapper type with no `sql_type=` | refused, naming the MoonBit type |
 | `type=` instead of `sql_type=` | refused, because `moon fmt` would break the file |
 | two entities claiming one table name | refused |
 | the journal and the config disagreeing on dialect | refused |
 
-**Renames are not detected.** Nothing in the source says whether a vanished
-column and a new one are the same column, and guessing wrong silently deletes
-data. A drop and an add is at least visible in the generated SQL before it runs.
+**Renames are not detected automatically.** The source code does not distinguish
+a renamed column from a dropped column and a new one, and guessing wrong could
+delete data. Emitting a drop and an add makes the change explicit in the
+generated SQL before it runs.
 
-**Adding a `NOT NULL` column with no default is refused.** Neither `ALTER TABLE`
-nor a rebuild has a value to put in the existing rows. Give it a `default=`, or
-make the field `T?`. A column that *becomes* `NOT NULL` is copied through
-`coalesce`, because its default says nothing about the NULLs already stored.
+Adding a `NOT NULL` column or changing a nullable column to `NOT NULL` without
+`default=` is refused, because existing rows have no value to fill. Add a
+`default=` or keep the field optional (`T?`).
 
-Dropping a column without a rebuild uses `ALTER TABLE ... DROP COLUMN`, which
-needs SQLite 3.35 (2021) or newer.
+When an existing column becomes `NOT NULL` with a `default=`, the table rebuild
+copies it through `coalesce("col", <default>)`. A column `DEFAULT` alone does
+not backfill existing `NULL` values.
 
-## Not built yet
+Dropping a column without a table rebuild uses `ALTER TABLE ... DROP COLUMN`,
+which requires SQLite 3.35 (2021) or newer.
 
-PostgreSQL has its type table but no DDL emitter; `generate` targets SQLite.
-There is no `migrate` subcommand that runs the `.sql` files through an
-`Executor`. `#plexus.id` marks a single column, so composite primary keys and
-multi-column unique constraints have no spelling.
+## Current limitations
+
+- **PostgreSQL DDL:** a type mapping table is implemented, but there is no DDL emitter yet; `generate` targets SQLite only.
+- **Migration runner:** there is no `migrate` subcommand yet to run `.sql` files through an `Executor`.
+- **Primary keys and constraints:** `#plexus.id` marks a single column, so composite primary keys and multi-column unique constraints are not yet supported.
 
 ---
 

@@ -1,10 +1,11 @@
-# 2. Query — reading
+# 2. Queries
 
 [← Table](01-table.md) · [DML →](03-dml.md)
 
-A `Query` is a value. Building one runs nothing; `to_sql` turns it into text
-and parameters, and `run` / `one` / `first` ([chapter 6](06-execution.md)) send
-it to a database.
+A `Query` is an **immutable value**; constructing one does not touch the
+database. You can call `to_sql` to inspect the generated SQL text and
+parameters, or execute the query directly with `run`, `one`, or `first`
+([chapter 6](06-execution.md))—no manual `to_sql` call is needed beforehand.
 
 ## The type
 
@@ -23,13 +24,12 @@ pub struct Query[Cols, A] {
 }
 ```
 
-Two parameters, two jobs:
+The type takes two parameters:
 
-- **`Cols`** is what the combinators are written *against* — the column handles
-  in scope. It starts as one table's `Cols` struct and becomes a tuple once
-  joins are added.
-- **`A`** is what a row *becomes*. It starts as the table's entity and changes
-  only when `map`, `reduce` or `group_by` says so.
+- `Cols` is the type of the column handles currently in scope. It starts as a
+  single table's `Cols` struct and becomes a tuple as joins are added.
+- `A` is the decoded row type. It starts as the table's entity type and changes
+  when you call `map`, `reduce`, or `group_by`.
 
 Every combinator returns a new `Query`; nothing is mutated in place.
 
@@ -45,10 +45,10 @@ pub fn[C, R, O]    Query::map(Query[C, R], (C) -> Selection[O])       -> Query[C
 pub fn[C, D, A]    Query::map_cols(Query[C, A], (C) -> D)             -> Query[D, A]
 ```
 
-Each takes a **function of the column handles** rather than the handles
-themselves, so a predicate can only mention columns the query actually has in
-scope. Adding a table with `join` widens `C`, and only then can the new table's
-columns be named.
+Callback-based combinators like `filter` receive the column handles currently in
+scope, and `join` widens `C` as tables are added. (`limit` takes an `Int`
+directly.) A closure can still capture a `Column` from an outer scope, so make
+sure any table you reference is in the query.
 
 | Combinator | Changes | Leaves alone |
 |---|---|---|
@@ -60,15 +60,16 @@ columns be named.
 | `join` / `left_join` | `joins`, `cols` | `projection`, `decode` |
 | `reduce` / `group_by` | `projection`, `group`, `decode` | `cols` |
 
-`map` and `map_cols` are the pair worth keeping straight: `map` changes **what
-comes back**, `map_cols` changes **how you refer to the columns**. `map_cols`
-touches no SQL at all — see [chapter 4](04-join.md), where it earns its keep.
+**Note the difference between `map` and `map_cols`**: `map` changes the result
+projection and decoded type `A`, while `map_cols` only reshapes the column
+handles `C` without altering the generated SQL. See [chapter 4](04-join.md) for
+how `map_cols` helps with multi-table joins.
 
 ### A worked example
 
-Everything below reads against this table.
+The examples in this section use this table:
 
-**`users`**
+`users`:
 
 | id | name | age | deleted_at |
 |---:|------|----:|------------|
@@ -94,17 +95,17 @@ SELECT u."name"
 -- parameters: [18, 20]
 ```
 
-**Result** — `Array[String]`
+**Result (`Array[String]`):**
 
 | name |
 |------|
 | alice |
 | carol |
 
-`bob` is dropped by `age >= 18`, `dave` by `deleted_at IS NULL`. Note what the
-`map` did to the *type*: the projection is now one column, so `A` is `String`
-and no longer the `User` the table started with. Drop the `map` and the same
-filter yields `Array[User]` with every column.
+The filter excludes `bob` (`age >= 18`) and `dave` (`deleted_at IS NULL`).
+Because `map` projects a single column, the query's result type `A` changes from
+`User` to `String`. Removing the `map` call returns `Array[User]` with all
+columns.
 
 ## The expression language
 
@@ -113,25 +114,26 @@ pub struct Column[T] { tbl : String; name : String }
 pub struct Expr[T](RawExpr)
 ```
 
-Both carry a **phantom `T`**. It never reaches the SQL; it exists so that
-`u.age.eq("eighteen")` does not compile.
+Both types carry a phantom type parameter `T`. It has no runtime representation
+in SQL; it ensures that mismatched comparisons like `u.age.eq("eighteen")` fail
+at compile time.
 
-The comparison operators live directly on `Column[T]`, because a column is the
-overwhelmingly common left-hand side. `Column::expr()` lifts to `Expr[T]` when
-you are assembling something the column shorthand does not cover.
+Comparison methods are defined directly on `Column[T]`, since columns are the
+most common left-hand side. Call `Column::expr()` to lift a column into an
+`Expr[T]` when you need a more general expression.
 
 | On `Column[T]` and `Expr[T]` | SQL | Requires |
 |---|---|---|
 | `eq(v)` / `ne(v)` | `= ?` / `<> ?` | `T : SqlEncode` |
 | `gt(v)` / `gte(v)` / `lt(v)` / `lte(v)` | `> ?` etc. | `T : SqlEncode + SqlOrd` |
-| `eq_col(other)` | `a."x" = b."y"` | — |
+| `eq_col(other)` | `a."x" = b."y"` | (none) |
 | `in_([v, ..])` | `IN (?, ?)` | `T : SqlEncode` |
 | `is_none()` / `is_some()` | `IS NULL` / `IS NOT NULL` | receiver is `T?` |
 | `asc()` / `desc()` | `ORDER BY … ASC` | `T : SqlOrd` |
 | `a & b` / `a \| b` | `AND` / `OR` | both `Expr[Bool]` |
 
-`&` and `\|` are `BitAnd` / `BitOr` on `Expr[Bool]`, so precedence is MoonBit's
-and the emitter adds brackets where SQL needs them.
+`&` and `\|` implement `BitAnd` and `BitOr` on `Expr[Bool]`. MoonBit's operator
+precedence applies, and the SQL emitter adds parentheses where needed.
 
 ```moonbit
 |> @plexus.Query::filter(u => (u.age.gte(18) | u.name.eq("root")) & u.deleted_at.is_none())
@@ -142,14 +144,13 @@ and the emitter adds brackets where SQL needs them.
 -- parameters: [18, "root"]
 ```
 
-Against the table above that keeps alice, bob and carol — `root` matches
-nobody, but `OR` widens the age test to let bob through, and `dave` is still
-excluded by the soft-delete check.
+Against the table above, `alice` and `carol` match; `bob` fails both sides of
+the `OR`, and `dave` is excluded by the soft-delete check.
 
-Nullable columns stay orderable and comparable — SQL happily sorts a column
-holding NULLs, and refusing `T?` would reject `ORDER BY submitted_at DESC`.
+Nullable columns remain orderable and comparable, since SQL allows sorting
+columns that contain `NULL` (such as `ORDER BY submitted_at DESC`).
 
-## Choosing what comes back
+## Projections
 
 ```moonbit
 pub fn[T : SqlDecode] sel(Column[T]) -> Selection[T]
@@ -157,16 +158,16 @@ pub fn[A : SqlDecode, B : SqlDecode] sel2(Column[A], Column[B]) -> Selection[(A,
 pub fn[A : SqlDecode, B : SqlDecode, C : SqlDecode] sel3(Column[A], Column[B], Column[C]) -> Selection[(A, B, C)]
 ```
 
-Beyond three columns, `zip` and `into2` / `into3` compose without an arity
-ladder:
+For more than three columns, compose selections with `zip`, `into2`, and
+`into3`:
 
 ```moonbit
 |> @plexus.Query::map(u => @plexus.sel2(u.id, u.name).into2((id, name) => Summary::{ id, name }))
 ```
 
-Without a `map`, a query projects the table's `all` and decodes to the table's
-entity. Over a domain-typed table that means domain values come straight back,
-and the row type never appears.
+Without `map`, a query projects `Table::all` and decodes directly into the
+table's entity type. On a domain-typed table, queries return domain values
+directly without exposing the underlying row type.
 
 ## Building the statement
 
@@ -177,15 +178,15 @@ pub fn[C, A] Query::to_sql(
 ) -> (String, Array[SqlValue]) raise StatementError
 ```
 
-The parameter list is always in **textual order**, so placeholder *n* in the
-text is parameter *n* in the list — which is what makes `$1`-style numbering
-and `?`-style positional binding interchangeable.
+Parameters are always emitted in textual order, so placeholder *n* in the SQL
+corresponds to element *n* in the parameter array. This makes `$1`-style
+numbered placeholders and `?`-style positional placeholders interchangeable.
 
-`run` / `one` / `first` call `to_sql` for you with the dialect the executor
-asked for. Call it directly to log a statement, or to test one without a
-database.
+`run`, `one`, and `first` call `to_sql` automatically using the executor's
+dialect. You can also call `to_sql` directly to log a query or test SQL
+generation without a database.
 
-Two things can go wrong at this stage, both `StatementError`:
+SQL generation can fail with `StatementError`:
 
 | | |
 |---|---|

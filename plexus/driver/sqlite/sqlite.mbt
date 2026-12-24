@@ -1,18 +1,15 @@
 ///|
-/// A plexus connection backed by `moonbit-community/sqlite3`.
+/// Plexus driver backed by `moonbit-community/sqlite3`.
 ///
-/// The binding is thin but no longer lossy: `@sqlite3.Value` carries SQLite's
-/// storage class in both directions, so a column reports what is actually
-/// stored in it and a `VNull` parameter goes out as a bound NULL. That is the
-/// whole of the translation — everything else here is resource handling and
-/// turning a `SqliteError` into plexus's own.
+/// Translates between `SqlValue` and `@sqlite3.Value` (preserving SQLite
+/// storage classes and `NULL`), manages native handles, and maps `SqliteError`
+/// into `@plexus.DbError`.
 pub struct Sqlite {
   conn : @sqlite3.Connection
 }
 
 ///|
-/// Open a database file, or `":memory:"` for one that lives as long as the
-/// connection.
+/// Open a SQLite database file, or `":memory:"` for an in-memory database.
 pub fn Sqlite::open(path : String) -> Sqlite raise @plexus.DbError {
   { conn: @sqlite3.Connection::open(path), } catch {
     e => raise @plexus.ConnectionFailed("cannot open \{path}: \{describe(e)}")
@@ -36,21 +33,18 @@ fn Sqlite::close_quietly(self : Sqlite) -> Unit {
 }
 
 ///|
-/// The underlying connection, for the things plexus does not model.
+/// Return the underlying `@sqlite3.Connection`.
 pub fn Sqlite::connection(self : Sqlite) -> @sqlite3.Connection {
   self.conn
 }
 
 ///|
-/// Open a database, run `body` against it, and close it again.
-///
-/// The binding manages its resources by hand — a connection that is not closed
-/// stays open — so scoping it to `body` is what makes the close unconditional.
+/// Open a SQLite database, run `body`, and close the connection unconditionally
+/// on exit.
 pub async fn[A] with_connection(path : String, body : async (Sqlite) -> A) -> A {
   let db = Sqlite::open(path)
-  // A failure to close cannot be reported from here without displacing
-  // whatever `body` raised, and that is the more useful of the two — which is
-  // also why `defer` will not take a raising call at all.
+  // Ignore close errors inside `defer` so they cannot mask an error raised by
+  // `body`.
   defer db.close_quietly()
   body(db)
 }
@@ -63,8 +57,8 @@ pub impl @plexus.Executor for Sqlite with fn dialect(_self) {
 ///|
 pub impl @plexus.Executor for Sqlite with fn query(self, sql, params, columns~) {
   let stmt = self.prepare(sql)
-  // The statement holds native memory that dropping it will not release, and a
-  // failure to release it must not displace the error that got us here.
+  // Finalize the prepared statement on exit to free native memory, ignoring
+  // finalize errors so they do not mask the original error.
   defer discard(stmt)
   bind_all(stmt, params, sql)
   let rows = []
@@ -106,12 +100,10 @@ pub impl @plexus.Driver for Sqlite with fn rollback(self) {
 }
 
 ///|
-/// Read one column as the value SQLite actually holds there.
+/// Read a column cell according to SQLite's actual stored value class.
 ///
-/// The class the binding reports is a property of the value rather than of the
-/// column: a column declared `INTEGER` can hold text, and does if something put
-/// text in it. Reading the value's class rather than the column's declared type
-/// is what makes the answer match what is stored.
+/// SQLite is dynamically typed (e.g. an `INTEGER` column can store text), so
+/// reading the value's storage class reflects what is actually stored.
 fn cell(
   stmt : @sqlite3.Statement,
   index : Int32,
@@ -130,7 +122,7 @@ fn cell(
 }
 
 ///|
-/// Bind the parameter list, one-based, the way SQLite counts.
+/// Bind parameters using SQLite's 1-based parameter indices.
 fn bind_all(
   stmt : @sqlite3.Statement,
   params : Array[@plexus.SqlValue],
@@ -144,26 +136,24 @@ fn bind_all(
 }
 
 ///|
-/// An plexus value as the SQLite storage class it belongs in.
+/// Convert a `SqlValue` to its corresponding `@sqlite3.Value` storage class.
 fn storage_class(v : @plexus.SqlValue) -> @sqlite3.Value {
   match v {
     VNull => Null
     VInt(n) => Integer(n)
     VDouble(d) => Real(d)
     VText(s) => Text(s)
-    // SQLite has no boolean type; it stores 0 and 1, and reads them back as
-    // `VInt`, which `SqlDecode for Bool` already accepts.
+    // SQLite has no boolean type; store 0 or 1, which `SqlDecode for Bool`
+    // reads back from `VInt`.
     VBool(b) => Integer(if b { 1 } else { 0 })
     VBytes(b) => Blob(b)
   }
 }
 
 ///|
-/// How many rows the last write touched.
-///
-/// The binding does not expose `sqlite3_changes`, but SQLite answers the same
-/// question in SQL, and asking it on the same connection is what makes the
-/// answer the right one.
+/// Return the number of rows modified by the last write statement via
+/// `SELECT changes()` on the same connection (`sqlite3_changes` is not exposed
+/// by the binding).
 fn Sqlite::changes(self : Sqlite, sql : String) -> Int32 raise @plexus.DbError {
   let stmt = self.prepare("SELECT changes()")
   defer discard(stmt)
@@ -188,11 +178,10 @@ fn Sqlite::command(self : Sqlite, sql : String) -> Unit raise @plexus.DbError {
 }
 
 ///|
-/// Step a statement that is not supposed to produce rows.
+/// Execute a statement expected to return no rows.
 ///
-/// A row coming back means the statement was a query, which is worth saying
-/// out loud: `execute` would otherwise report `changes()` from a SELECT and
-/// call it a row count.
+/// Raises `QueryFailed` if a row is returned so `execute` does not silently
+/// return a stale `changes()` count for a `SELECT`.
 fn run_once(
   stmt : @sqlite3.Statement,
   sql : String,
@@ -219,11 +208,10 @@ fn Sqlite::prepare(
 }
 
 ///|
-/// Release a statement, ignoring a failure to do so.
+/// Finalize a statement and ignore any error.
 ///
-/// `sqlite3_finalize` reports the most recent evaluation's error, so on the
-/// failing path it would only restate the error already being raised, and on
-/// the succeeding path there is nothing to report.
+/// `sqlite3_finalize` repeats the most recent step error, which has already
+/// been handled on the failure path.
 fn discard(stmt : @sqlite3.Statement) -> Unit {
   stmt.finalize() catch {
     _ => ()
@@ -231,11 +219,8 @@ fn discard(stmt : @sqlite3.Statement) -> Unit {
 }
 
 ///|
-/// A SQLite failure, as what SQLite said plus the codes that classify it.
-///
-/// The binding captures `sqlite3_errmsg` where the call failed and carries it
-/// on the error itself, so there is no mutable connection state left to race
-/// against by the time this runs.
+/// Format a `SqliteError` with its message and error codes (captured by the
+/// binding at failure time).
 fn describe(e : Error) -> String {
   match e {
     @sqlite3.SqliteError(code~, extended~, msg~) => {

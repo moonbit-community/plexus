@@ -1,10 +1,10 @@
 ///|
-/// One step from the previous snapshot to the next one.
+/// One schema change between two snapshots.
 ///
-/// A rename is not in this list on purpose: nothing in the source says whether
-/// a vanished column and a new one are the same column, and guessing wrong
-/// silently deletes data. A rename shows up as a drop and an add, which is at
-/// least visible in the generated SQL before it runs.
+/// Renames are intentionally omitted: source files cannot distinguish a
+/// renamed column from a dropped column plus a new one, and guessing wrong
+/// would silently lose data. Emitting a drop and an add makes the change
+/// visible in the generated SQL before execution.
 #derive(Debug, Eq)
 pub(all) enum Change {
   CreateTable(TableDef)
@@ -17,14 +17,14 @@ pub(all) enum Change {
 }
 
 ///|
-/// Compare two snapshots, in the order the statements should run.
+/// Compare two snapshots and return changes in execution order.
 ///
-/// Tables are created before columns move, so a new foreign key can point at a
-/// table this same migration introduces.
+/// New tables are created before columns are altered so new foreign keys can
+/// reference tables added in the same migration.
 pub fn diff(before : Snapshot, after : Snapshot) -> Array[Change] {
   let changes : Array[Change] = []
-  // Index drops go first: on some engines a column cannot be dropped or
-  // retyped while an index still covers it.
+  // Drop indexes first because some engines forbid dropping or altering an
+  // indexed column.
   for t in after.tables {
     if before.table(t.name) is Some(old) {
       for idx in old.indexes {
@@ -73,8 +73,8 @@ pub fn diff(before : Snapshot, after : Snapshot) -> Array[Change] {
 }
 
 ///|
-/// A one-line description of a change, for `status` output and for naming a
-/// migration after what it does.
+/// Return a one-line summary of a change for `status` output and migration
+/// names.
 pub fn Change::summary(self : Change) -> String {
   match self {
     CreateTable(t) => "create table \{t.name}"
@@ -89,11 +89,9 @@ pub fn Change::summary(self : Change) -> String {
 }
 
 ///|
-/// A file-name slug derived from what the migration actually does.
-///
-/// drizzle-kit names migrations after a random word pair; naming them after
-/// the change means `git log` on the migrations directory reads as a schema
-/// changelog. Falls back to `migration` when there is nothing to say.
+/// Derive a filename slug from the migration's changes so migration history
+/// reads as a changelog in `git log`. Falls back to `migration` when `changes`
+/// is empty.
 pub fn auto_name(changes : Array[Change]) -> String {
   guard changes.length() > 0 else { return "migration" }
   let head = slug(changes[0].summary())
@@ -105,7 +103,7 @@ pub fn auto_name(changes : Array[Change]) -> String {
 }
 
 ///|
-/// Lower-case, underscore-separated, safe in a file name.
+/// Convert a string to a lowercase, underscore-separated filename slug.
 fn slug(s : String) -> String {
   let buf = StringBuilder()
   let mut written = false
@@ -126,16 +124,14 @@ fn slug(s : String) -> String {
 }
 
 ///|
-/// Order tables so that a table comes after everything it references.
+/// Order tables so each table appears after any table it references.
 ///
-/// SQLite would not mind — it resolves foreign keys lazily — but a migration
-/// file is also something a person reads, and "referenced first" is the order
-/// the schema is easiest to follow in. It is also the order the stricter
-/// dialects will need when their emitter arrives.
+/// SQLite resolves foreign keys lazily, but ordering referenced tables first
+/// makes migration files easier to read and matches the order required by
+/// stricter dialects.
 ///
-/// A reference cycle is left in name order rather than reported: two tables
-/// pointing at each other is a legal schema, and this function's job is
-/// presentation, not validation.
+/// Reference cycles are kept in their input order; mutually referencing tables
+/// are valid, and this function only orders output.
 pub fn creation_order(tables : Array[TableDef]) -> Array[TableDef] {
   let out : Array[TableDef] = []
   let visiting : Array[String] = []

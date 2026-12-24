@@ -1,8 +1,6 @@
 ///|
-/// A statement that cannot be written as valid SQL.
-///
-/// Every `to_sql` shares this: the failures are about the statement being
-/// malformed, not about anything the database said.
+/// Error raised by `to_sql` when a statement is malformed and cannot be
+/// rendered as valid SQL.
 #derive(Debug)
 pub(all) suberror StatementError {
   /// An INSERT was built with no rows, which has no valid SQL form.
@@ -18,11 +16,10 @@ pub(all) suberror StatementError {
 }
 
 ///|
-/// Renders expressions to SQL text while collecting their literals.
+/// Renders expressions to SQL text while collecting bound parameter values.
 ///
-/// Rendering and parameter collection are deliberately one pass: a literal
-/// becomes a placeholder at the moment its text is written, so the parameter
-/// list can never fall out of step with the placeholders that consume it.
+/// Rendering and parameter collection happen in a single pass so placeholders
+/// and `params` always stay in the same order.
 pub struct Emitter {
   dialect : Dialect
   params : Array[SqlValue]
@@ -34,7 +31,7 @@ pub fn Emitter::new(dialect : Dialect) -> Emitter {
 }
 
 ///|
-/// Bind one value and hand back the placeholder that stands for it.
+/// Bind one value and return its SQL placeholder.
 fn Emitter::param(self : Emitter, v : SqlValue) -> String {
   self.params.push(v)
   match self.dialect {
@@ -54,11 +51,11 @@ fn prec(op : BinOp) -> Int32 {
 }
 
 ///|
-/// The precedence everything that is not `AND` or `OR` sits at.
+/// Precedence for all operators other than `AND` and `OR`.
 const ATOM = 4
 
 ///|
-/// Bracket a rendered expression when it binds more loosely than its context.
+/// Wrap `s` in parentheses if its precedence is lower than `parent`.
 fn bracket(s : String, own~ : Int32, parent~ : Int32) -> String {
   if own < parent {
     "(" + s + ")"
@@ -68,7 +65,7 @@ fn bracket(s : String, own~ : Int32, parent~ : Int32) -> String {
 }
 
 ///|
-/// Render an expression, adding brackets only where precedence demands them.
+/// Render an expression, adding parentheses only when required by precedence.
 pub fn Emitter::expr(
   self : Emitter,
   e : RawExpr,
@@ -79,8 +76,7 @@ pub fn Emitter::expr(
     Lit(v) => self.param(v)
     Bin(op, l, r) => {
       let own = prec(op)
-      // Left before right: interpolation evaluates in order, and so must the
-      // parameters the two sides bind.
+      // Evaluate left before right so bound parameters match placeholder order.
       let l = self.expr(l, parent=own)
       let r = self.expr(r, parent=own)
       bracket("\{l} \{op} \{r}", own~, parent~)
@@ -97,11 +93,10 @@ pub fn Emitter::expr(
 }
 
 ///|
-/// Render `WHERE a AND b`, or nothing at all when there is no predicate.
+/// Render `WHERE a AND b`, or an empty string when `wheres` is empty.
 ///
-/// SELECT, UPDATE and DELETE all end this way and differ only in how far the
-/// keyword is inset: `indent` precedes `WHERE`, and each further condition
-/// lines up two columns beyond it.
+/// Shared by SELECT, UPDATE, and DELETE. `indent` precedes `WHERE`, and each
+/// subsequent `AND` condition is indented two spaces further.
 fn Emitter::where_clause(
   self : Emitter,
   wheres : Array[RawExpr],

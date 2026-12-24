@@ -1,8 +1,8 @@
 ///|
 /// An UPDATE statement over one table.
 ///
-/// `Cols` is carried so that assignments and predicates are written against
-/// the same typed column handles the query builder uses.
+/// Carries `Cols` so assignments and predicates use the same typed column
+/// handles as `Query`.
 pub struct Update[Cols] {
   table_name : String
   tbl : String
@@ -12,10 +12,9 @@ pub struct Update[Cols] {
 }
 
 ///|
-/// Update the rows matching `pred`.
+/// Update rows matching `pred`.
 ///
-/// The predicate is a required argument rather than a chained step, so an
-/// UPDATE that touches the whole table cannot be written by forgetting one.
+/// Requires a predicate up front to prevent accidental table-wide updates.
 pub fn[C, R] update(t : Table[C, R], pred : (C) -> Expr[Bool]) -> Update[C] {
   {
     table_name: t.table_name,
@@ -29,17 +28,14 @@ pub fn[C, R] update(t : Table[C, R], pred : (C) -> Expr[Bool]) -> Update[C] {
 ///|
 /// Update every row in the table.
 ///
-/// Named separately from `update` so that an unfiltered write is visible at
-/// the call site instead of being an omission.
+/// Separate from `update` so unfiltered writes are explicit at the call site.
 pub fn[C, R] update_all(t : Table[C, R]) -> Update[C] {
   { table_name: t.table_name, tbl: t.tbl, cols: t.cols, sets: [], wheres: [], }
 }
 
 ///|
-/// Assign a value to one column.
-///
-/// The column is selected from the table's column handles, so the value type
-/// has to match the column type.
+/// Assign `v` to the column selected by `f`. The value type must match the
+/// column type.
 pub fn[C, T : SqlEncode] Update::set(
   self : Update[C],
   f : (C) -> Column[T],
@@ -51,7 +47,7 @@ pub fn[C, T : SqlEncode] Update::set(
 }
 
 ///|
-/// Narrow an update further. Conditions are ANDed together.
+/// Add a WHERE condition. Multiple calls are ANDed together.
 pub fn[C] Update::filter(self : Update[C], f : (C) -> Expr[Bool]) -> Update[C] {
   let wheres = self.wheres.copy()
   wheres.push(f(self.cols).raw())
@@ -67,8 +63,7 @@ pub fn[C] Update::to_sql(
   let em = Emitter::new(dialect)
   let buf = StringBuilder()
   buf.write_string("UPDATE \"\{self.table_name}\" AS \{self.tbl}")
-  // SET comes before WHERE in the statement, so its parameters must be
-  // emitted first to keep the parameter list in textual order.
+  // Emit SET before WHERE so bound parameters stay in SQL textual order.
   let assignments = self.sets.map(pair => {
     let (name, value) = pair
     "\"\{name}\" = \{em.expr(value)}"

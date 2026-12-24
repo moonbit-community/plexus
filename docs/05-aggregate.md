@@ -8,15 +8,9 @@
 type Reducer[Out]   // abstract
 ```
 
-Structurally a `Reducer` is a `Selection`: the same expressions-plus-positional-
-reader pair. The type is deliberately **separate and opaque**, and that is the
-whole design.
-
-A `Reducer` may only hold aggregate expressions, and no constructor exists that
-could put anything else in one. So projecting a bare, ungrouped column next to
-an aggregate — which SQL rejects — **cannot be written in the first place**.
-`Query::reduce` and `Query::group_by` ask for a `Reducer` rather than a
-`Selection` for exactly that reason.
+Internally, a `Reducer` has the same structure as a `Selection`: a list of SQL
+expressions paired with a positional row decoder. It is exposed as a separate
+opaque type so that a `Reducer` itself contains only aggregate expressions.
 
 ## The aggregates
 
@@ -32,20 +26,21 @@ pub fn[T : SqlNum]             avg(Column[T]) -> Reducer[Double?]
 | | SQL | Over no rows |
 |---|---|---|
 | `count()` | `COUNT(*)` | `0` |
-| `count_of(c)` | `COUNT(c)` — NULLs not counted | `0` |
+| `count_of(c)` | `COUNT(c)` (skips NULLs) | `0` |
 | `min(c)` / `max(c)` | `MIN(c)` / `MAX(c)` | `None` |
 | `sum(c)` | `SUM(c)` | `None` |
 | `avg(c)` | `AVG(c)` | `None` |
 
-**`count` reads as `Int` while the rest read as `T?`**, matching SQL: `COUNT(*)`
-over no rows is zero, whereas `MIN` is NULL.
+`count` and `count_of` decode to `Int`, while the other aggregates decode to
+`T?` (or `Double?`). This matches SQL semantics: `COUNT(*)` over an empty set
+returns `0`, whereas `MIN`, `MAX`, `SUM`, and `AVG` return `NULL`.
 
 `avg` returns `Double?` whatever the column's type, because an average of
 integers is not generally an integer.
 
-`sum` and `avg` require `SqlNum`; `min` and `max` require `SqlOrd`. Both are
-marker traits with no methods, there only to keep a `Column[String]` from being
-summed.
+`sum` and `avg` require `SqlNum`, and `min` and `max` require `SqlOrd`. Both are
+marker traits with no methods; they prevent invalid aggregates such as summing
+a `Column[String]`.
 
 ## Composing
 
@@ -54,8 +49,8 @@ pub fn[A, B] Reducer::zip(Reducer[A], Reducer[B]) -> Reducer[(A, B)]
 pub fn[A, B] Reducer::map(Reducer[A], (A) -> B raise DecodeError) -> Reducer[B]
 ```
 
-Acadia offers `map2` through `map9` here; `zip` plus `map` covers the same
-ground without an arity ladder.
+Rather than providing `map2` through `map9` as Acadia does, plexus composes
+multiple aggregates with `zip` and `map`.
 
 ## Reducing the whole result
 
@@ -63,11 +58,11 @@ ground without an arity ladder.
 pub fn[C, A, S] Query::reduce(Query[C, A], (C) -> Reducer[S]) -> Query[C, S]
 ```
 
-The projection becomes the aggregates and nothing else, so the result is one
-row. Note `A` becomes `S` while `C` is untouched: the column handles are still
-in scope, but what a row decodes to is now the summary.
+`Query::reduce` replaces the projection with the aggregate expressions,
+producing a single summary row. The result type `A` changes to `S`, while `C`
+remains unchanged so the column handles stay in scope.
 
-**`users`**
+`users`:
 
 | id | name | age | deleted_at |
 |---:|------|----:|------------|
@@ -88,17 +83,18 @@ SELECT COUNT(*), MIN(u."age"), MAX(u."age")
  WHERE u."deleted_at" IS NULL
 ```
 
-**Result** — one row, `((Int, Int?), Int?)`
+**Result (one row, `((Int, Int?), Int?)`):**
 
 | COUNT(*) | MIN(age) | MAX(age) |
 |---------:|---------:|---------:|
 | 3 | 17 | 42 |
 
-which decodes to `((3, Some(17)), Some(42))` — the nesting comes from chaining
-`zip`, and `map` is how you flatten it into something of your own. `dave` is
-excluded by the filter, so the count is 3 rather than 4.
+This decodes to `((3, Some(17)), Some(42))`. Chaining `zip` produces nested
+tuples, which you can flatten into a custom struct or tuple with `map`. The
+filter excludes `dave`, leaving 3 rows.
 
-Run it with `one`: there is always exactly one row.
+Execute a reduced query with **`one`**, since an ungrouped aggregate always
+returns a single row.
 
 ## Grouping
 
@@ -110,9 +106,11 @@ pub fn[C, A, K : SqlDecode, S] Query::group_by(
 ) -> Query[C, (K, S)]
 ```
 
-The grouping key is the only non-aggregate the projection can contain, and it
-is exactly the column being grouped by, so **the result is always a legal
-aggregate query**. Rows come back as `(K, S)` pairs.
+In the projection built by `group_by`, the grouping key is the only
+non-aggregate column, matching standard `GROUP BY` rules. Each row decodes to a
+`(K, S)` pair. **Avoid calling `Query::map` after `group_by`**: it keeps the
+`GROUP BY` clause but replaces the projection—for example, grouping by `name`
+and then selecting `age` can produce invalid SQL.
 
 ```moonbit
 @plexus.from(users())
@@ -125,11 +123,10 @@ SELECT u."name", COUNT(*), AVG(u."age")
  GROUP BY u."name"
 ```
 
-Run it with `run`: one row per distinct key.
+Execute a grouped query with `run` to get one row per distinct key.
 
-Grouping is more interesting across a join, where the key genuinely repeats.
-Counting each author's posts over the two tables from
-[chapter 4](04-join.md):
+Grouping is more useful across a join, where keys repeat. For example, to count
+each author's posts using the tables from [chapter 4](04-join.md):
 
 ```moonbit
 @plexus.from(users())
@@ -147,17 +144,17 @@ SELECT u."name", COUNT(p."id")
  GROUP BY u."name"
 ```
 
-**Result** — `Array[(String, Int)]`
+**Result (`Array[(String, Int)]`):**
 
 | name | COUNT(p."id") |
 |------|--------------:|
 | alice | 2 |
 | carol | 1 |
 
-`bob` is absent, not zero: an inner join never produced a row for him, so there
-is no group to count. To get him back with a `0`, outer-join instead and count a
-column reached through the wrapper — `count_of` skips NULLs, and the padded row
-is all NULL:
+`bob` does not appear because the inner join produces no rows for him. To
+include him with a count of `0`, switch to `left_join` and count a column from
+the `Nullable` wrapper. Since `count_of` ignores `NULL` values and unmatched
+rows are padded with `NULL`, `bob` gets a count of `0`:
 
 ```moonbit
 |> @plexus.Query::left_join(posts(), (u, p) => u.id.eq_col(p.author_id))
@@ -173,9 +170,8 @@ is all NULL:
 | bob | 0 |
 | carol | 1 |
 
-Filters, limits and joins compose with grouping in the usual way — `filter`
-lands in WHERE, before the grouping, and `limit` caps how many groups come
-back.
+Filters, limits, and joins compose normally with `group_by`: `filter` goes into
+`WHERE` before grouping, and `limit` caps the number of groups returned.
 
 ---
 

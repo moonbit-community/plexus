@@ -1,9 +1,8 @@
 ///|
-/// Render the statements that take `before` to `after`.
+/// Render the SQL statements needed to migrate from `before` to `after`.
 ///
-/// Dispatching on the *target* snapshot's dialect, not on an argument: a
-/// snapshot records which dialect it was written for, so a migration cannot be
-/// generated against a snapshot of another database by accident.
+/// Dispatches on the target snapshot's dialect and rejects snapshots with
+/// mismatched dialects.
 pub fn statements(
   before : Snapshot,
   after : Snapshot,
@@ -25,10 +24,10 @@ pub fn statements(
 }
 
 ///|
-/// Quote an identifier, doubling any embedded quote.
+/// Quote a SQL identifier with double quotes, doubling any embedded quotes.
 ///
-/// Both dialects plexus targets accept the SQL standard's double quotes, which
-/// is also what `sql/emit.mbt` writes for column references.
+/// Both SQLite and PostgreSQL accept standard double-quoted identifiers,
+/// matching `sql/emit.mbt`.
 pub fn ident(name : String) -> String {
   let buf = StringBuilder()
   buf.write_string("\"")
@@ -44,15 +43,14 @@ pub fn ident(name : String) -> String {
 }
 
 ///|
-/// What separates two statements inside a generated migration file.
+/// Statement separator written inside generated migration files.
 ///
-/// A marker rather than a bare `;`: a default expression or a trigger body can
-/// contain a semicolon, so a runner that splits on `;` eventually splits in
-/// the wrong place.
+/// Uses an explicit marker instead of splitting on `;`, since default
+/// expressions or trigger bodies can contain semicolons.
 pub const BREAKPOINT = "--> statement-breakpoint"
 
 ///|
-/// Render statements as the body of a `.sql` migration file.
+/// Render SQL statements into a `.sql` migration file body.
 pub fn migration_sql(statements : Array[String]) -> String {
   let buf = StringBuilder()
   for i, s in statements {
@@ -66,10 +64,10 @@ pub fn migration_sql(statements : Array[String]) -> String {
 }
 
 ///|
-/// Split a migration file back into the statements that made it.
+/// Split a migration file back into individual SQL statements.
 ///
-/// The mirror of `migration_sql`, so a runner does not have to reimplement the
-/// split, and so the round trip can be tested.
+/// Inverse of `migration_sql`, shared by migration runners and round-trip
+/// tests.
 pub fn split_migration(text : String) -> Array[String] {
   let out = []
   let current = StringBuilder()

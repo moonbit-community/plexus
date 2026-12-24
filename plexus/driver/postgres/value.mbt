@@ -1,18 +1,15 @@
-// The two conversions between plexus's `SqlValue` and the wire.
+// Conversions between plexus `SqlValue` and PostgreSQL wire types.
 //
-// They are not symmetric, and that asymmetry is the whole content of this file.
-// Going out, the *server* decides what type a placeholder has: it infers it
-// from where the parameter sits in the statement, and the client then asks
-// whether our value can be encoded as that type. So the outgoing direction is
-// "here is a value, fit it to the type you were given". Coming back, the row
-// description names the type of every column, so the incoming direction is
-// "here is a type, produce the matching `SqlValue`".
+// Outgoing parameters are typed by the server based on query context: the
+// client asks whether our `SqlValue` fits the inferred PostgreSQL type and
+// encodes it accordingly. Incoming result cells carry a column type in the
+// row description, which determines the `SqlValue` variant we produce.
 
 ///|
-/// PostgreSQL type OIDs, as far as plexus's `SqlValue` reaches.
+/// PostgreSQL type OIDs for types supported by `SqlValue`.
 ///
-/// Spelled out rather than imported: the client keeps its own copies private,
-/// and these five numbers are fixed by PostgreSQL's catalog, not by the client.
+/// Defined locally because the client keeps its OID constants private; these
+/// values are fixed in PostgreSQL's `pg_type` catalog.
 const BOOL_OID : UInt32 = 16
 
 ///|
@@ -49,14 +46,12 @@ const VARCHAR_OID : UInt32 = 1043
 const JSONB_OID : UInt32 = 3802
 
 ///|
-/// A bound parameter.
+/// Bound query parameter wrapping `@plexus.SqlValue`.
 ///
-/// The client ships `ToSql` for each MoonBit scalar, but each of those is
-/// pinned to one PostgreSQL type — `Int` encodes `int2`/`int4` and `Int64`
-/// encodes `int8`. plexus erased that distinction upstream: every integer is a
-/// `VInt(Int64)` by the time it reaches a driver. So the wrapper exists to put
-/// the distinction back, choosing the encoding from the type the server
-/// inferred rather than from how wide the MoonBit value happens to be.
+/// The postgres client's scalar `ToSql` impls tie `Int` to `int2`/`int4` and
+/// `Int64` to `int8`, whereas plexus represents all integers as `VInt(Int64)`.
+/// `Param` inspects the server-inferred type OID and dispatches to the
+/// matching encoder.
 #derive(Eq, Debug)
 pub(all) struct Param(@plexus.SqlValue)
 
@@ -67,8 +62,8 @@ pub fn params(values : Array[@plexus.SqlValue]) -> Array[&@client.ToSql] {
 }
 
 ///|
-/// A `NULL` fits any column; anything else has to match what the server
-/// inferred, and the scalar impls already know their own types.
+/// Accept `VNull` for any type; otherwise delegate to the scalar `ToSql` impls
+/// or match integer OIDs.
 pub impl @client.ToSql for Param with fn accepts(self, type_) {
   match self.0 {
     VNull => true
@@ -100,8 +95,8 @@ pub impl @client.ToSql for Param with fn moonbit_type_name(self) {
 pub impl @client.ToSql for Param with fn to_sql(self, type_, buf) {
   match self.0 {
     VNull => @proto.IsNull::Yes
-    // An `int8` column takes the value as it stands; a narrower one goes
-    // through `Int`, which is what knows how to write `int2` and `int4`.
+    // Encode `int8` directly as `Int64`, and narrower integer types
+    // (`int2`/`int4`) via `Int`.
     VInt(n) =>
       if type_.oid == INT8_OID {
         @client.ToSql::to_sql(n, type_, buf)
@@ -116,14 +111,11 @@ pub impl @client.ToSql for Param with fn to_sql(self, type_, buf) {
 }
 
 ///|
-/// Read one column of a result row as the `SqlValue` its PostgreSQL type calls
-/// for.
+/// Decode one result cell into the `SqlValue` matching its PostgreSQL column
+/// type.
 ///
-/// The column's own type decides, not the value: a driver has to hand plexus's
-/// decoders the shape they match on, and `SqlDecode for Int` only accepts
-/// `VInt`. Types plexus has no shape for are refused by name rather than
-/// guessed at, because the guess would be a silent wrong answer inside an
-/// otherwise type-safe path.
+/// Raises `QueryFailed` for unsupported PostgreSQL types so callers can cast
+/// them explicitly (for example `col::text`).
 fn cell(
   row : @client.Row,
   index : Int32,
@@ -176,10 +168,8 @@ fn cell(
 }
 
 ///|
-/// The types the client will decode into a `String`.
-///
-/// Mirrors the client's own notion of a text type, including the ones it
-/// recognises by name rather than by OID.
+/// Return true for PostgreSQL types the client decodes as `String` (matched by
+/// OID or type name).
 fn is_text(type_ : @client.Type) -> Bool {
   match type_.oid {
     NAME_OID | TEXT_OID | VARCHAR_OID => true
@@ -193,12 +183,8 @@ fn is_text(type_ : @client.Type) -> Bool {
 }
 
 ///|
-/// Restate a client failure as one of plexus's.
-///
-/// `DbError` is the whole vocabulary a driver is allowed to fail in, so
-/// everything the client can raise has to land in one of its four cases. The
-/// split that matters to a caller is "the connection is gone" versus "this
-/// statement did not work", and that is the split kept here.
+/// Map a postgres client error into `@plexus.DbError`, separating connection
+/// failures (`ConnectionFailed`) from statement failures (`QueryFailed`).
 fn as_db_error(sql : String, e : Error) -> @plexus.DbError {
   match e {
     @client.Closed(m) | @client.Authentication(m) | @client.Ssl(m) =>

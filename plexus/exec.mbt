@@ -1,8 +1,8 @@
 ///|
-/// Failures that come from the database rather than from plexus.
+/// Errors originating from the database or driver.
 #derive(Debug)
 pub(all) suberror DbError {
-  /// The driver could not talk to the database at all.
+  /// The driver could not connect to the database.
   ConnectionFailed(String)
   /// The database rejected or failed a statement.
   QueryFailed(sql~ : String, message~ : String)
@@ -10,44 +10,41 @@ pub(all) suberror DbError {
   NotFound(sql~ : String)
   /// `one` found more than one row.
   TooManyRows(sql~ : String, got~ : Int32)
-  /// A nested transaction failed and the enclosing body carried on anyway.
-  /// The outermost scope rolled back rather than commit half the work, and
-  /// reports the failure that made it impossible.
+  /// A nested transaction failed and the enclosing body continued anyway. The
+  /// outermost scope rolled back instead of committing partial work and
+  /// reports the original failure.
   RollbackOnly(cause~ : Error)
 }
 
 ///|
-/// What running a statement needs: text, parameters, and the dialect they were
-/// built for. No transaction control.
+/// Statement execution interface without transaction control.
 ///
-/// This is deliberately the smaller half of what a database connection can do.
-/// The `Tx` passed to a transaction body implements `Executor`. It handles
-/// commits and rollbacks through `transaction`.
+/// `Tx` implements `Executor` so code inside a `transaction` body can run
+/// statements while commit and rollback remain managed by `transaction`.
 pub(open) trait Executor {
-  /// Run a statement and return its rows, each already in projection order.
+  /// Run a query and return its rows in projection order.
   ///
-  /// `columns` is the expected width of the projection. A driver can use it
-  /// to determine how many values to read from each row.
+  /// `columns` is the expected column count so drivers know how many values to
+  /// read from each row.
   async fn query(Self, String, Array[SqlValue], columns~ : Int32) -> Array[
     Array[SqlValue],
   ] raise DbError
-  /// Run a statement and return how many rows it touched.
+  /// Run a statement and return the number of affected rows.
   async fn execute(Self, String, Array[SqlValue]) -> Int32 raise DbError
-  /// Which placeholder syntax this executor expects.
+  /// SQL dialect (placeholder syntax) expected by this executor.
   fn dialect(Self) -> Dialect
 }
 
 ///|
-/// What plexus needs from a database binding: an `Executor` that can also
-/// bracket a transaction.
+/// Database binding interface: an `Executor` with transaction lifecycle methods.
 ///
-/// Everything above this trait is dialect-agnostic: plexus builds SQL text and
-/// an ordered parameter list, and a driver is whatever can run that pair. A
-/// driver is also the connection — pooling, if wanted, belongs outside.
+/// Everything above this trait is dialect-agnostic; plexus builds SQL text and
+/// an ordered parameter list for the driver to run. A driver represents a
+/// single connection (connection pooling belongs outside this trait).
 ///
-/// The three transaction statements are separated out from `Executor` because
-/// they are a capability, not a detail: `Tx` is the only thing in plexus that
-/// sends them, and nothing plexus hands to user code implements this trait.
+/// Transaction methods live here instead of on `Executor` so only `Tx` calls
+/// `begin`, `commit`, and `rollback`; values passed to user callbacks only
+/// expose `Executor`.
 pub(open) trait Driver: Executor {
   async fn begin(Self) -> Unit raise DbError
   async fn commit(Self) -> Unit raise DbError
@@ -55,12 +52,11 @@ pub(open) trait Driver: Executor {
 }
 
 ///|
-/// A driver plus how deep into nested transactions it currently is.
+/// Wraps a `Driver` and tracks nested transaction depth on that connection.
 ///
-/// Build one per connection, at wiring time, and hand *it* to every repository
-/// rather than handing them the driver. That shared depth is the whole point:
-/// a repository that opens a transaction of its own joins the enclosing one
-/// instead of asking the database to `BEGIN` twice.
+/// Create one `Tx` per connection and pass it to every repository so nested
+/// `transaction` calls join the enclosing transaction instead of sending a
+/// second `BEGIN`.
 ///
 /// ```moonbit nocheck
 /// let db = @plexus.Tx::new(driver)
@@ -72,16 +68,15 @@ pub(open) trait Driver: Executor {
 /// })
 /// ```
 ///
-/// A `Tx` is not safe to share between concurrently running tasks: the depth
-/// it counts is a property of one connection's position in one call stack.
+/// `Tx` is not safe to share across concurrent tasks because `depth` tracks
+/// call-stack nesting on a single connection.
 pub struct Tx[D] {
   db : D
-  /// How many `transaction` scopes are currently open. Zero means no
-  /// transaction is in flight and the next one has to `BEGIN`.
+  /// Number of currently open `transaction` scopes. Zero means no transaction
+  /// is active and the next call must send `BEGIN`.
   mut depth : Int32
-  /// What a nested scope failed with, if one did. Set once and only cleared
-  /// when the outermost scope finishes, so the first failure is the one
-  /// reported.
+  /// First error raised by a nested scope, if any. Cleared when the outermost
+  /// scope finishes.
   mut failure : Error?
 }
 
@@ -92,11 +87,10 @@ pub fn[D] Tx::new(db : D) -> Tx[D] {
 }
 
 ///|
-/// The driver underneath, for the things plexus does not model.
+/// Returns the underlying driver for operations plexus does not model.
 ///
-/// Reaching for this inside a `transaction` body means talking to the same
-/// connection the transaction is open on, which is usually what is wanted —
-/// and also means `commit` and `rollback` are in reach again, which is not.
+/// Inside a `transaction` body this accesses the same connection, which also
+/// exposes `commit` and `rollback` directly; avoid calling them manually.
 pub fn[D] Tx::driver(self : Tx[D]) -> D {
   self.db
 }
@@ -129,19 +123,16 @@ pub impl[D : Driver] Executor for Tx[D] with fn dialect(self) {
 
 ///|
 /// Run `body` inside a transaction, committing on success and rolling back on
-/// any failure.
+/// failure.
 ///
-/// Written as a combinator rather than exposed as begin/commit/rollback so
-/// that an early `raise` in the middle of `body` cannot leave a transaction
-/// open. MoonBit's error effect does the work a transaction monad would do
-/// elsewhere: `body` is an ordinary function that may raise.
+/// Exposing a scoped combinator ensures an early `raise` in `body` cannot
+/// leave a transaction open.
 ///
-/// Calls nest. Only the outermost scope sends `BEGIN` and `COMMIT`; an inner
-/// one just runs its body, so `A.save()` and `B.save()` land in one
-/// transaction when something wrapped them in another. What an inner scope
-/// cannot do is fail by itself: with no savepoint there is no way to undo only
-/// its writes, so its failure marks the whole transaction rollback-only and
-/// the outermost scope raises `RollbackOnly` rather than commit half the work.
+/// Calls may nest. Only the outermost scope sends `BEGIN` and `COMMIT`; inner
+/// scopes run inside the existing transaction. Because savepoints are not
+/// used, a failure in an inner scope cannot be undone independently: it marks
+/// the transaction rollback-only, and the outermost scope rolls back and
+/// raises `RollbackOnly` even if the outer body caught the inner error.
 pub async fn[D : Driver, A] transaction(
   tx : Tx[D],
   body : async (Tx[D]) -> A,
@@ -154,14 +145,11 @@ pub async fn[D : Driver, A] transaction(
 }
 
 ///|
-/// Run `body` as part of the transaction that is already open.
-///
-/// No statement goes out either side of it. The depth is still counted, so a
-/// scope nested three deep knows it is not the one that has to commit.
-// The depth bookkeeping belongs in `defer`, which runs on both ways out. What
-// is left in `catch` is not cleanup: it reads the failure that poisons the
-// transaction, and `errdefer` cannot see the error. `fragile_catch_all`
-// matches on the shape either way, so it is silenced for this function alone.
+/// Run `body` inside an already-open transaction without sending `BEGIN` or
+/// `COMMIT`. Depth is still incremented so deeply nested scopes stay tracked.
+// `defer` handles depth cleanup on both normal and error exits. The `catch`
+// block records the error to poison the transaction because `errdefer` cannot
+// inspect the raised error; silence `fragile_catch_all` for this function.
 #warnings("-fragile_catch_all")
 async fn[D, A] Tx::join(self : Tx[D], body : async (Tx[D]) -> A) -> A {
   self.depth += 1
@@ -170,8 +158,7 @@ async fn[D, A] Tx::join(self : Tx[D], body : async (Tx[D]) -> A) -> A {
   }
   body(self) catch {
     e => {
-      // Keep the first failure: it is the one that made the transaction
-      // uncommittable, whatever happened after it.
+      // Record only the first failure that poisoned the transaction.
       if self.failure is None {
         self.failure = Some(e)
       }
@@ -196,12 +183,11 @@ async fn[D : Driver, A] Tx::outermost(
     }
     body(self)
   }
-  // Deciding out here rather than inside the block above is what keeps the two
-  // outcomes apart: the `errdefer` covers the body and nothing else, so a
-  // `raise` from below it cannot roll back twice.
+  // Checked outside the block above so `errdefer` only covers `body` and a
+  // `raise` here cannot trigger a second rollback.
   match self.finish() {
-    // The body swallowed a nested scope's failure and returned anyway.
-    // Committing now would write whichever half of the work survived.
+    // The body caught a nested scope's failure and returned normally. Roll back
+    // instead of committing partial work.
     Some(cause) => {
       @async.protect_from_cancel(() => self.rollback_quietly())
       raise RollbackOnly(cause~)
@@ -215,7 +201,7 @@ async fn[D : Driver, A] Tx::outermost(
 }
 
 ///|
-/// Close the outermost scope, handing back whatever poisoned it, if anything.
+/// Reset the outermost scope and return any recorded failure.
 fn[D] Tx::finish(self : Tx[D]) -> Error? {
   self.depth = 0
   let failure = self.failure
@@ -224,10 +210,8 @@ fn[D] Tx::finish(self : Tx[D]) -> Error? {
 }
 
 ///|
-/// Roll back, ignoring a failure to do so.
-///
-/// A failed rollback must not replace the error that caused it: the original
-/// failure is the one worth reporting.
+/// Roll back, ignoring any rollback error so it does not mask the original
+/// failure.
 async fn[D : Driver] Tx::rollback_quietly(self : Tx[D]) -> Unit {
   Driver::rollback(self.db) catch {
     _ => ()
@@ -235,10 +219,8 @@ async fn[D : Driver] Tx::rollback_quietly(self : Tx[D]) -> Unit {
 }
 
 ///|
-/// Build the statement for this executor and run it.
-///
-/// The text comes back alongside the rows because `one` names the statement in
-/// the error it raises.
+/// Build and execute the query, returning both the SQL text and the raw rows.
+/// `one` uses the SQL text in its error values.
 async fn[E : Executor, C, A] Query::fetch(
   self : Query[C, A],
   db : E,

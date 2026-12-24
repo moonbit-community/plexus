@@ -23,10 +23,10 @@ pub struct Join {
 }
 
 ///|
-/// Join another table, pairing the two tables' column handles.
+/// Inner-join another table, pairing the two tables' column handles.
 ///
-/// `Cols` becomes a pair. Chaining nests to the left — `((C1, C2), C3)` — which
-/// `Query::map_cols` collapses into names once the joins are done.
+/// Chained joins nest `Cols` to the left, e.g. `((C1, C2), C3)`. Use
+/// `Query::map_cols` to flatten or name the combined handles.
 pub fn[C1, C2, R2, A] Query::join(
   self : Query[C1, A],
   t : Table[C2, R2],
@@ -36,7 +36,7 @@ pub fn[C1, C2, R2, A] Query::join(
 }
 
 ///|
-/// Assemble the joined query. Only the join list and the column handles change.
+/// Append a join and update the query's column handles.
 fn[C1, C2, R2, A, D] attach(
   q : Query[C1, A],
   t : Table[C2, R2],
@@ -56,16 +56,14 @@ fn[C1, C2, R2, A, D] attach(
 }
 
 ///|
-/// The right-hand side of a LEFT JOIN.
+/// Wrapper for the right-hand side of a LEFT JOIN.
 ///
-/// Wrapping the joined table's column handles rather than exposing them keeps
-/// the nullability from being lost: there is no way to reach a `Column[T]` of
-/// an outer-joined table, only a `Column[T?]` through `col`, or the whole row
-/// as `Selection[R?]` through `row`.
+/// Keeps raw `Column[T]` handles inaccessible so outer-joined columns can only
+/// be read as `Column[T?]` via `col` or as `Selection[R?]` via `row`.
 struct Nullable[C, R](C, Selection[R])
 
 ///|
-/// Take one column of the outer-joined table, as a nullable column.
+/// Access one column of the outer-joined table as nullable.
 pub fn[C, R, T] Nullable::col(
   self : Nullable[C, R],
   f : (C) -> Column[T],
@@ -75,21 +73,18 @@ pub fn[C, R, T] Nullable::col(
 }
 
 ///|
-/// Take the whole outer-joined row, absent when nothing matched.
-///
-/// This is usually what a LEFT JOIN means: not that each column independently
-/// might be NULL, but that the row on the right either exists or does not.
-/// Inside `Some`, every field keeps the type the table declared.
+/// Select the entire outer-joined row as `R?`. Returns `None` when the join
+/// did not match; inside `Some`, fields keep their declared non-null types.
 pub fn[C, R] Nullable::row(self : Nullable[C, R]) -> Selection[R?] {
   let Nullable(_, all) = self
   all.optional()
 }
 
 ///|
-/// Outer-join another table, pairing the column handles.
-/// `on` sees the joined table's raw columns, because a join condition is
-/// evaluated before the outer-join padding and nullability does not apply to
-/// it. What the query carries afterwards is the `Nullable` wrapper.
+/// Left-join another table, wrapping its column handles in `Nullable`.
+///
+/// `on` receives the raw columns because the join condition is evaluated
+/// before outer-join NULL padding is applied.
 pub fn[C1, C2, R2, A] Query::left_join(
   self : Query[C1, A],
   t : Table[C2, R2],
@@ -104,21 +99,19 @@ pub fn[C1, C2, R2, A] Query::left_join(
   )
 }
 
-// Destructuring the joined columns.
+// Destructuring adapters for joined column tuples.
 //
-// Chained joins nest their column handles to the left, and MoonBit has no
-// pattern in a lambda parameter to take them apart with. These adapters do it
-// instead: they turn a function of N named arguments into the single-argument
-// function the combinators expect, so `.0.0` lives here and not in user code.
+// MoonBit lambdas do not support tuple patterns in parameters, so `split2`
+// converts a two-argument function into a single tuple-taking function for
+// query combinators.
 
 ///|
-/// Take a two-table join apart into its two column sets.
+/// Adapt a two-argument function to take a two-table join tuple.
 ///
 ///   |> Query::filter(split2((u, p) => u.age.gte(18) & p.title.ne("draft")))
 ///
-/// Deliberately stops at two. With three tables the arguments start needing
-/// positional `_` placeholders, at which point naming the shape with
-/// `Query::map_cols` reads better than destructuring it.
+/// Only provided for two tables; for three or more tables, flatten the handles
+/// with `Query::map_cols`.
 pub fn[A, B, R] split2(f : (A, B) -> R) -> ((A, B)) -> R {
   t => f(t.0, t.1)
 }

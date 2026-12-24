@@ -10,11 +10,8 @@ priv suberror MigrationError {
 }
 
 ///|
-/// Where the project keeps its schema and its migrations.
-///
-/// A file rather than flags, for the same reason drizzle has one: every
-/// command needs the same three answers, and a repository should not depend on
-/// each developer typing them the same way.
+/// Project configuration for schema locations, output directory, and SQL
+/// dialect.
 priv struct Config {
   dialect : @plexus.Dialect
   /// Files or directories to scan for `#plexus.table` declarations.
@@ -24,20 +21,19 @@ priv struct Config {
 }
 
 ///|
-/// The name looked for when `--config` is not given.
+/// Default config filename when `--config` is not specified.
 const CONFIG_FILE = "plexus.json"
 
 ///|
-/// What a project gets without a config file.
+/// Return the default configuration used when no config file is present.
 fn Config::new() -> Config {
   { dialect: Sqlite, schema: ["src"], out: "migrations", }
 }
 
 ///|
-/// Read a config file.
+/// Parse a `plexus.json` config string.
 ///
-/// Every key is optional: a project that only overrides `schema` should not
-/// have to restate the defaults.
+/// All fields are optional and fall back to defaults.
 fn Config::from_json_string(text : String) -> Config raise MigrationError {
   let json = @json.parse(text) catch {
     e => raise BadConfig(reason="not valid JSON: \{e}")
@@ -78,7 +74,7 @@ fn Config::from_json_string(text : String) -> Config raise MigrationError {
 }
 
 ///|
-/// Render a config file, for `plexus-cli init`.
+/// Serialize a config to JSON for `plexus-cli init`.
 fn Config::to_json_string(self : Config) -> String {
   let schema = self.schema.map(s => "\n    \{quote(s)}").join(",")
   let list = if self.schema.is_empty() { "[]" } else { "[\{schema}\n  ]" }
@@ -90,7 +86,7 @@ fn Config::to_json_string(self : Config) -> String {
 }
 
 ///|
-/// Minimal JSON string quoting, for the two files this package writes.
+/// Escape a string as a JSON string literal.
 fn quote(s : String) -> String {
   let buf = StringBuilder()
   buf.write_string("\"")

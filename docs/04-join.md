@@ -2,8 +2,8 @@
 
 [← DML](03-dml.md) · [Aggregation →](05-aggregate.md)
 
-Joining widens the query's `Cols` parameter. Everything downstream — filters,
-projections, ordering — then sees both tables' handles, and nothing else.
+Joining widens a query's `Cols` parameter so that subsequent filters,
+projections, and ordering clauses have access to both tables' column handles.
 
 ## The types
 
@@ -17,14 +17,14 @@ pub fn[C1, C2, R2, A] Query::left_join(
 ) -> Query[(C1, Nullable[C2, R2]), A]
 ```
 
-Note what does **not** change: `A`. A join adds a table to the FROM clause and
-nothing more; what a row decodes to is still whatever the projection says.
+Notice that **`A` stays unchanged**. A join adds a table to the `FROM` clause
+without changing the projection or decoded result type.
 
 ### A worked example
 
 Both examples in this chapter read against these two tables.
 
-**`users`**
+`users`:
 
 | id | name | age | deleted_at |
 |---:|------|----:|------------|
@@ -32,7 +32,7 @@ Both examples in this chapter read against these two tables.
 | 2 | bob | 17 | *NULL* |
 | 3 | carol | 42 | *NULL* |
 
-**`posts`**
+`posts`:
 
 | id | author_id | title |
 |---:|----------:|-------|
@@ -40,7 +40,7 @@ Both examples in this chapter read against these two tables.
 | 11 | 1 | draft |
 | 12 | 3 | notes |
 
-`bob` has written nothing. That is the row the two join kinds disagree about.
+`bob` has no posts, which is where inner joins and left joins differ.
 
 ```moonbit
 @plexus.from(User::table())
@@ -59,23 +59,23 @@ SELECT u."name", p."title"
 -- parameters: [18, "draft"]
 ```
 
-**Result** — `Array[(String, String)]`
+**Result (`Array[(String, String)]`):**
 
 | name | title |
 |------|-------|
 | carol | notes |
 | alice | hello |
 
-Three rows come out of the join — alice/hello, alice/draft, carol/notes — and
-the filter drops alice/draft. `bob` never appears at all: an inner join has
-nothing to pair him with. `ORDER BY p."id" DESC` is why carol precedes alice.
+The join produces three rows (alice/hello, alice/draft, and carol/notes), and
+the filter removes alice/draft. Because this is an inner join, `bob` is omitted
+completely. `ORDER BY p."id" DESC` places carol before alice.
 
-## Taking the tuple apart
+## Working with joined column tuples
 
-Acadia's joins produce tuples too (`intersect : … -> Rows (a, b)`). The
-difference is that Elm can destructure them in a lambda parameter,
-`\((a, b), c) -> …`, and **MoonBit has no such syntax**. plexus supplies two
-tools instead, so `.0.0` lives in the library and not in your code.
+Like Acadia's joins (`intersect : … -> Rows (a, b)`), plexus represents joined
+column handles as tuples. Unlike Elm, MoonBit does not support tuple
+destructuring directly in lambda parameters (`\((a, b), c) -> …`), so plexus
+provides `split2` and `map_cols` to keep `.0.0` indexing out of your query code.
 
 ### Two tables: `split2`
 
@@ -83,28 +83,28 @@ tools instead, so `.0.0` lives in the library and not in your code.
 pub fn[A, B, R] split2((A, B) -> R) -> ((A, B)) -> R
 ```
 
-It turns a function of two named arguments into the single-argument function
-the combinators expect.
+It turns a function of two named arguments into the single-argument function the
+combinators expect.
 
 ```moonbit
 |> @plexus.Query::filter(@plexus.split2((u, p) => u.age.gte(18) & p.title.ne("draft")))
 |> @plexus.Query::map(@plexus.split2((_u, p) => @plexus.sel(p.title)))
 ```
 
-Deliberately stops at two. With three tables the arguments start needing
-positional `_` placeholders, at which point naming reads better than
-destructuring.
+The helper intentionally stops at two tables. Once three or more tables are
+involved, positional `_` placeholders become hard to read, and a named struct
+works better.
 
-### Three or more: name the shape with `map_cols`
+### Three or more tables: `map_cols`
 
 ```moonbit
 pub fn[C, D, A] Query::map_cols(Query[C, A], (C) -> D) -> Query[D, A]
 ```
 
-Chained joins nest to the left — `((C1, C2), C3)` — and indexing through that
-nesting at every later step reads badly. `map_cols` collapses it once, into a
-struct with names or a flat tuple. Only the handles change; the SQL built so
-far does not.
+Chained joins nest tuples to the left, as `((C1, C2), C3)`. Instead of repeating
+nested tuple indexing at every step, call `map_cols` once to pack the handles
+into a named struct or flat tuple. This only changes the handle type and leaves
+the generated SQL untouched.
 
 ```moonbit
 pub struct TicketJoin {
@@ -117,11 +117,11 @@ pub struct TicketJoin {
 |> @plexus.Query::filter(j => j.ticket.id.eq(id))
 ```
 
-The nesting is now confined to one line. Everything after it reads
-`j.assignment`, not `c.0.1`.
+The tuple indexing is confined to that one `map_cols` call, and later
+combinators can use field names like `j.assignment`.
 
-If a struct feels like too much, a `typealias` at least makes the signature
-readable:
+If you prefer not to define a struct, a `typealias` can still simplify the type
+signature:
 
 ```moonbit
 pub typealias ((UserCols, PostCols), TagCols) as UserPostTag
@@ -136,20 +136,19 @@ pub fn[C, R, T] Nullable::col(Nullable[C, R], (C) -> Column[T]) -> Column[T?]
 pub fn[C, R]    Nullable::row(Nullable[C, R])                   -> Selection[R?]
 ```
 
-The right-hand side of an outer join comes back wrapped. **There is no route to
-a `Column[T]` inside it** — the wrapper has no exposed representation, so the
-nullability an outer join introduces cannot be lost by accident. Exactly two
-ways in:
+A left join wraps the right-hand table in `Nullable[C, R]`. Because `Nullable`
+is opaque, you cannot extract a non-nullable `Column[T]` from it by mistake.
+There are two ways to read from it:
 
 ```moonbit
 c.1.col(p => p.title)   // Column[String?]   -- when you want one column
 c.1.row()               // Selection[Post?]  -- when you want the whole row
 ```
 
-`row()` is usually closer to what an outer join means. It is not saying that
-each column independently might be NULL; it is saying **the row on the right
-either exists or does not**, and inside `Some` every field keeps the type the
-table declared.
+`row()` usually matches the semantics of an outer join better than projecting
+individual nullable columns. Rather than treating each column as independently
+nullable, it models the joined row as either present (`Some`, with all fields
+keeping their declared types) or absent (`None`).
 
 ```moonbit
 @plexus.from(User::table())
@@ -166,7 +165,7 @@ SELECT u."name", p."id", p."title"
 `row()` expands to the joined table's whole projection, which is why the SELECT
 list has three columns for a two-part result.
 
-**Result** — `Array[(String, Post?)]`
+**Result (`Array[(String, Post?)]`):**
 
 | name | `Post?` |
 |------|---------|
@@ -175,20 +174,24 @@ list has three columns for a two-part result.
 | bob | `None` |
 | carol | `Some({ id: 12, title: "notes" })` |
 
-`bob` is the whole point. An inner join loses him; the outer join keeps him
-with `None` on the right, and the type says so — you cannot reach a `Post`
-there without handling the `None`.
+Unlike the inner join, the left join keeps `bob` with `None` on the right, and
+the `Post?` type forces callers to handle the missing row.
 
-The `on` condition sees the joined table's *raw* columns, not the wrapper: a
-join condition is evaluated before the outer-join padding, so nullability does
-not apply to it. What the query carries afterwards is the wrapper.
+**Note:** the `ON` condition receives the joined table's raw columns rather than
+`Nullable`, because SQL evaluates the join predicate before outer-join null
+padding. The `Nullable` wrapper applies to everything after the join.
 
 ### How "no match" is detected
 
-`Selection::optional` reads the projection as absent when **every column on the
-right is NULL**. That is always right for a projection containing a column the
-database never leaves NULL, and `Table::all` always includes one. For a
-hand-built projection of entirely nullable columns, name the deciding column:
+`Selection::optional` treats the right-hand row as absent when every column in
+its projection is `NULL`. This works reliably only when the projection includes
+at least one column that is `NOT NULL` in the database—`Table::all` does not
+guarantee this on its own. If every projected column can be `NULL`, a real
+matched row whose values are all `NULL` will also be decoded as `None`.
+
+When you want to check a specific column instead of scanning the whole
+projection, use `Selection::optional_on` with a reliable non-nullable
+discriminator column (such as a primary key):
 
 ```moonbit
 pub fn[Out] Selection::optional_on(Selection[Out], key~ : Int) -> Selection[Out?]
@@ -196,10 +199,10 @@ pub fn[Out] Selection::optional_on(Selection[Out], key~ : Int) -> Selection[Out?
 
 `key` indexes into that projection's own columns, counting from zero.
 
-### The absence of a row is a query
+### Filtering for unmatched rows
 
-Reaching a column of an outer-joined table yields `Column[T?]`, which is
-exactly what "nothing matched" needs to be tested against:
+Accessing a column through `Nullable::col` produces a `Column[T?]`, which you
+can test with `is_none()` to find unmatched rows:
 
 ```moonbit
 |> @plexus.Query::filter(j => j.assignment.col(a => a.ticket_id).is_none())
@@ -208,13 +211,13 @@ exactly what "nothing matched" needs to be tested against:
 
 ## Aliases
 
-Every table in one query needs its own alias, otherwise `u."id"` silently
-refers to whichever one the database picks. `Query::to_sql` raises
-`DuplicateAlias(tbl~)` rather than emit that.
+Every table in a query must have a distinct alias so column references like
+`u."id"` stay unambiguous. If two tables share an alias, `Query::to_sql` raises
+`DuplicateAlias(tbl~)`.
 
-Aliases are fixed per table (`#plexus.table(alias="u")`), not assigned per
-query, which is why **self-joins are not expressible yet** — see
-[design notes](09-design.md).
+Because aliases are fixed per table (`#plexus.table(alias="u")`) rather than
+assigned per query, self-joins are not supported yet. See
+[design notes](09-design.md) for background.
 
 ---
 

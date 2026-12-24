@@ -1,9 +1,10 @@
 ///|
-/// A SELECT under construction, together with what its rows decode to.
+/// A SELECT statement under construction and its row decoder.
 ///
-/// `Cols` is the column handles the combinators are written against — one
-/// table's `Cols` struct to begin with, a tuple once joins are added. `A` is
-/// what a row becomes, which is the table's entity until `map` says otherwise.
+/// `Cols` holds the column handles available to combinators (a single table's
+/// `Cols` struct initially, or a tuple after joins). `A` is the decoded row
+/// type, defaulting to the table's row type until changed by `map`, `reduce`,
+/// or `group_by`.
 pub struct Query[Cols, A] {
   source : String
   source_tbl : String
@@ -18,7 +19,7 @@ pub struct Query[Cols, A] {
 }
 
 ///|
-/// Start a query from a table, selecting every column it declares.
+/// Start a query from a table, selecting all of its declared columns.
 pub fn[C, R] from(t : Table[C, R]) -> Query[C, R] {
   {
     source: t.table_name,
@@ -35,13 +36,10 @@ pub fn[C, R] from(t : Table[C, R]) -> Query[C, R] {
 }
 
 ///|
-/// Rebuild a query around a new projection, decoder and set of column handles.
+/// Rebuild a query with a new projection, decoder, and column handles.
 ///
-/// The four combinators that change what a query yields — `map`, `map_cols`,
-/// `reduce` and `group_by` — each change some of `cols`, `projection`, `group`
-/// and `decode`, and none of the rest. They cannot say `{ ..self, .. }`
-/// because the result's type parameters differ from the source's, so the part
-/// they share is spelled here once instead of four times.
+/// Used by `map`, `map_cols`, `reduce`, and `group_by`, which change `Query`'s
+/// type parameters and therefore cannot use struct update syntax `{ ..self }`.
 fn[C, A, D, B] Query::respec(
   self : Query[C, A],
   cols~ : D,
@@ -64,7 +62,7 @@ fn[C, A, D, B] Query::respec(
 }
 
 ///|
-/// Narrow the result. Conditions accumulate and are ANDed together.
+/// Add a WHERE condition. Multiple calls are ANDed together.
 pub fn[C, A] Query::filter(
   self : Query[C, A],
   f : (C) -> Expr[Bool],
@@ -75,7 +73,7 @@ pub fn[C, A] Query::filter(
 }
 
 ///|
-/// Replace the projection, and with it what a row decodes to.
+/// Replace the SELECT projection and its row decoder.
 pub fn[C, R, O] Query::map(
   self : Query[C, R],
   f : (C) -> Selection[O],
@@ -90,12 +88,10 @@ pub fn[C, R, O] Query::map(
 }
 
 ///|
-/// Replace the column handles the query carries.
+/// Transform the column handles carried by the query without changing the SQL.
 ///
-/// Chained joins nest their columns to the left — `((C1, C2), C3)` — and
-/// indexing through that nesting at every later step reads badly. Collapsing
-/// it once, into a flat tuple or a struct with names, keeps the rest of the
-/// pipeline legible. Only the handles change; the SQL built so far does not.
+/// Useful after chained joins, which nest handles to the left (`((C1, C2), C3)`),
+/// to flatten them into a tuple or named struct for subsequent combinators.
 pub fn[C, D, A] Query::map_cols(
   self : Query[C, A],
   f : (C) -> D,
@@ -109,11 +105,10 @@ pub fn[C, D, A] Query::map_cols(
 }
 
 ///|
-/// Collapse the whole result into one summary row.
+/// Collapse the query into a single aggregate summary row.
 ///
-/// The projection becomes the aggregates and nothing else, which is why a
-/// `Reducer` rather than a `Selection` is asked for here: it cannot smuggle in
-/// a bare column that SQL would then refuse to project.
+/// Takes a `Reducer` instead of a `Selection` so non-aggregate columns cannot
+/// be projected alongside aggregates.
 pub fn[C, A, S] Query::reduce(
   self : Query[C, A],
   f : (C) -> Reducer[S],
@@ -128,11 +123,10 @@ pub fn[C, A, S] Query::reduce(
 }
 
 ///|
-/// Summarise one group per distinct key.
+/// Group rows by `key` and compute a `Reducer` summary for each group.
 ///
-/// The grouping column is the only non-aggregate the projection can contain,
-/// and it is exactly the one being grouped by, so the result is always a legal
-/// aggregate query.
+/// The grouping column is the only non-aggregate column included in the
+/// projection, keeping the generated aggregate query valid SQL.
 pub fn[C, A, K : SqlDecode, S] Query::group_by(
   self : Query[C, A],
   key : (C) -> Column[K],
@@ -149,7 +143,7 @@ pub fn[C, A, K : SqlDecode, S] Query::group_by(
 }
 
 ///|
-/// Sort the result. The last call wins; keys are not accumulated.
+/// Set the ORDER BY keys, replacing any previous ordering.
 pub fn[C, A] Query::order_by(
   self : Query[C, A],
   f : (C) -> Array[OrderKey],
@@ -158,13 +152,13 @@ pub fn[C, A] Query::order_by(
 }
 
 ///|
-/// Cap how many rows come back.
+/// Limit the maximum number of returned rows.
 pub fn[C, A] Query::limit(self : Query[C, A], n : Int32) -> Query[C, A] {
   { ..self, limit_n: Some(n), }
 }
 
 ///|
-/// Build the statement text and its parameters, in placeholder order.
+/// Render the query to SQL text and its bound parameters in placeholder order.
 pub fn[C, A] Query::to_sql(
   self : Query[C, A],
   dialect~ : Dialect = Dialect::Sqlite,
@@ -196,8 +190,8 @@ pub fn[C, A] Query::to_sql(
 }
 
 ///|
-/// Every table in one query needs its own alias, otherwise `u."id"` silently
-/// refers to whichever of them the database picks.
+/// Verify that every table in the query has a distinct alias to prevent
+/// ambiguous column references.
 fn[C, A] Query::check_aliases(self : Query[C, A]) -> Unit raise StatementError {
   let seen = [self.source_tbl]
   for j in self.joins {
@@ -207,11 +201,10 @@ fn[C, A] Query::check_aliases(self : Query[C, A]) -> Unit raise StatementError {
 }
 
 ///|
-/// Write the SELECT list: one SQL column per projected column, in order.
+/// Render the SELECT list in projection order.
 ///
-/// Each projected expression is rendered exactly once. `Emitter::expr` appends
-/// any literal it meets to the parameter list, so a second rendering would bind
-/// the same value twice and shift every later placeholder.
+/// Each expression must be rendered only once because `Emitter::expr` appends
+/// literals to `params` as it runs.
 fn[C, A] Query::select_list(self : Query[C, A], em : Emitter) -> String {
   self.projection.map(p => em.expr(p)).join(", ")
 }

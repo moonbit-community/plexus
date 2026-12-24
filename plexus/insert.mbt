@@ -13,10 +13,8 @@ pub fn[C, R] insert(t : Table[C, R], row : R) -> Insert {
 }
 
 ///|
-/// Insert several rows in a single statement.
-///
-/// Emitting one statement rather than N keeps the parameters in a single
-/// ordered list, which is what a driver needs to bind them.
+/// Insert multiple rows in a single statement so all bound parameters stay in
+/// one ordered list for the driver.
 pub fn[C, R] insert_many(t : Table[C, R], rows : Array[R]) -> Insert {
   {
     table_name: t.table_name,
@@ -26,9 +24,8 @@ pub fn[C, R] insert_many(t : Table[C, R], rows : Array[R]) -> Insert {
 }
 
 ///|
-/// Insert every column except the named ones.
-///
-/// Typically used to let the database assign an auto-increment primary key.
+/// Insert every column except the named ones (for example, to let the database
+/// assign an auto-increment primary key).
 pub fn[C, R] insert_except(
   t : Table[C, R],
   row : R,

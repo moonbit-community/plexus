@@ -1,12 +1,9 @@
-// The expression layer.
-//
-// `RawExpr` is the tree the emitter walks. `Expr[T]` and `Column[T]` are thin
-// typed wrappers over it: the `T` is a phantom that never reaches the SQL and
-// exists only to keep comparisons honest.
+// Expression layer: `RawExpr` is the untyped AST consumed by `Emitter`, while
+// `Expr[T]` and `Column[T]` are phantom-typed wrappers that enforce type-safe
+// comparisons at compile time.
 
 ///|
-/// Untyped expression tree. Whatever type the wrappers above it carried has
-/// been erased by the time an expression reaches here.
+/// Untyped expression tree with wrapper type parameters erased.
 #derive(Debug)
 pub enum RawExpr {
   Col(tbl~ : String, name~ : String)
@@ -45,8 +42,8 @@ pub impl Show for BinOp with fn to_string(self) -> String {
 }
 
 ///|
-/// A typed expression. `T` is what the expression evaluates to in SQL terms;
-/// nothing at runtime carries it.
+/// A typed SQL expression. `T` is a phantom type representing the SQL result
+/// type.
 pub struct Expr[T](RawExpr)
 
 ///|
@@ -58,8 +55,8 @@ pub fn[T] Expr::raw(self : Expr[T]) -> RawExpr {
 ///|
 /// A reference to one column of one table.
 ///
-/// Separate from `Expr[T]` because a column also has a name, which `sel`,
-/// `Binding` and `Update::set` need and a general expression cannot supply.
+/// Kept separate from `Expr[T]` because `sel`, `Binding`, and `Update::set`
+/// require a column name, which a general expression does not have.
 pub struct Column[T] {
   /// Alias of the table the column belongs to, as it appears in `FROM`.
   tbl : String
@@ -83,18 +80,13 @@ pub fn[T] Column::raw(self : Column[T]) -> RawExpr {
 }
 
 ///|
-/// Reinterpret a column as nullable.
-///
-/// The right-hand side of a LEFT JOIN can be absent, so its columns decode as
-/// `T?` even though the entity declares them as `T`.
+/// Reinterpret a column as nullable (used for the right-hand side of a
+/// LEFT JOIN, where columns decode as `T?`).
 pub fn[T] Column::nullable(self : Column[T]) -> Column[T?] {
   { tbl: self.tbl, name: self.name, }
 }
 
-// Comparisons.
-//
-// The six operators differ only in which `BinOp` they carry, so the shared
-// half — lifting the value into a bound literal — is written once in `cmp`.
+// Comparisons. All six operators lift the RHS value into a bound literal via `cmp`.
 
 ///|
 fn[T : SqlEncode] Expr::cmp(self : Expr[T], op : BinOp, v : T) -> Expr[Bool] {
@@ -196,11 +188,8 @@ pub fn[T : SqlOrd] Expr::desc(self : Expr[T]) -> OrderKey {
   { expr: self.raw(), dir: Dir::Desc, }
 }
 
-// Column comparisons.
-//
-// A column is the overwhelmingly common left-hand side of a comparison, so it
-// gets the operators directly rather than making every call site lift it with
-// `expr()` first. Each one is the `Expr` operator with the column lifted.
+// Column comparisons. Forwarded to `Expr` so call sites do not need to call
+// `expr()` on the left-hand column.
 
 ///|
 pub fn[T : SqlEncode] Column::eq(self : Column[T], v : T) -> Expr[Bool] {

@@ -1,10 +1,9 @@
 ///|
-/// A `#plexus.*` attribute recovered from source text.
+/// A `#plexus.*` attribute parsed from source text.
 ///
-/// `moonbitlang/parser` hands us attributes with `raw` filled in but `parsed`
-/// left as `None` for user-defined namespaces, so we read `raw` ourselves.
-/// `Attribute::name()` drops the namespace (`#plexus.id` and `#morm.id` both
-/// report `"id"`), which is not good enough to tell our attributes apart.
+/// `moonbitlang/parser` leaves `parsed` as `None` for user-defined namespaces
+/// and strips the namespace in `Attribute::name()`, so we parse `raw` directly
+/// to distinguish `#plexus.*` from other namespaces.
 #derive(Debug, Eq)
 pub struct Attr {
   name : String
@@ -14,15 +13,14 @@ pub struct Attr {
 ///|
 #derive(Debug)
 pub(all) suberror AttrError {
-  /// The attribute payload could not be read.
+  /// Attribute syntax could not be parsed.
   Malformed(raw~ : String, reason~ : String)
 }
 
 ///|
-/// Parse one raw attribute such as `#plexus.entity(table="users", alias="u")`.
+/// Parse a raw attribute string such as `#plexus.entity(table="users", alias="u")`.
 ///
-/// Returns `None` when the attribute belongs to another namespace, so callers
-/// can ignore `#deprecated`, `#morm.entity`, and friends without special cases.
+/// Returns `None` for attributes outside the `#plexus` namespace.
 pub fn parse_attr(raw : String) -> Attr? raise AttrError {
   let text = raw.trim()
   guard text.has_prefix("#" + NAMESPACE + ".") else { None }
@@ -42,16 +40,14 @@ pub fn parse_attr(raw : String) -> Attr? raise AttrError {
 }
 
 ///|
-/// The attribute namespace this generator claims.
+/// Attribute namespace handled by this generator.
 const NAMESPACE = "plexus"
 
 ///|
-/// Parse `k="v", k2="v2"` into a map.
+/// Parse comma-separated `k="v"` attribute arguments into a map.
 ///
-/// Scanned character by character rather than split on commas, because the
-/// values that matter most here are SQL fragments: `default="coalesce(a, b)"`
-/// has a comma inside the quotes, and splitting on it would lose half the
-/// expression without saying so.
+/// Scans character by character so commas inside quoted values (such as SQL
+/// expressions like `default="coalesce(a, b)"`) are preserved.
 fn parse_args(
   inner : StringView,
   raw : String,
@@ -101,8 +97,8 @@ fn parse_args(
         i = i + 1
         break
       }
-      // A backslash escape is passed through with its backslash removed, so
-      // `default="\"n/a\""` reaches the emitter as `"n/a"`.
+      // Unescape backslash-escaped characters so `default="\"n/a\""` becomes
+      // `"n/a"`.
       if c == '\\' && i + 1 < n {
         value.write_char(cs[i + 1])
         i = i + 2
@@ -127,7 +123,7 @@ fn parse_args(
 }
 
 ///|
-/// The characters in `[start, end)` as a string.
+/// Slice `cs[start..<end]` into a `String`.
 fn take(cs : Array[Char], start : Int32, end : Int32) -> String {
   let buf = StringBuilder()
   for i in start..<end {

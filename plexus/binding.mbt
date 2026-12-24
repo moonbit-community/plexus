@@ -1,10 +1,9 @@
 ///|
-/// The write-side counterpart of `Selection`.
+/// Write-side counterpart of `Selection`: lists the columns to write and
+/// encodes a value into a row in that order.
 ///
-/// `Selection` says which columns to read and how to turn a result row into a
-/// value; `Binding` says which columns to write and how to turn a value back
-/// into a row. Keeping the pair symmetric means a generator can emit both from
-/// the same field list, so the two can never disagree about column order.
+/// Keeping `Binding` and `Selection` symmetric lets a code generator emit both
+/// from the same field list so their column order always matches.
 pub struct Binding[In] {
   columns : Array[String]
   write : (In) -> Array[SqlValue]
@@ -22,10 +21,10 @@ pub fn[In] Binding::new(
 }
 
 ///|
-/// Drop columns from a binding, keeping declaration order.
+/// Drop the named columns from a binding, preserving declaration order.
 ///
-/// The usual reason is an auto-increment primary key: the entity carries an
-/// `id` field, but the INSERT must let the database assign it.
+/// Commonly used to omit an auto-increment primary key such as `id` on INSERT
+/// so the database assigns it.
 pub fn[In] Binding::without(
   self : Binding[In],
   names : Array[String],
@@ -46,15 +45,12 @@ pub fn[In] Binding::without(
 }
 
 ///|
-/// Rewrite a binding to accept a different input type.
+/// Adapt a binding to accept a different input type.
 ///
-/// The contravariant counterpart of `Selection::map`. Together they form the
-/// seam between the row type and a domain type: `Selection::map` turns rows
-/// into domain values on the way out, `Binding::contramap` turns domain values
-/// back into rows on the way in.
-///
-/// `f` is total, unlike the reading direction, because a domain value is the
-/// more constrained of the two: flattening it into a row cannot fail.
+/// Contravariant counterpart of `Selection::map`: `Selection::map` converts
+/// rows into domain values on read, and `Binding::contramap` converts domain
+/// values back into rows on write. `f` is infallible because domain values are
+/// already validated and can always be flattened to a row.
 pub fn[A, B] Binding::contramap(self : Binding[A], f : (B) -> A) -> Binding[B] {
   { columns: self.columns, write: v => (self.write)(f(v)), }
 }

@@ -8,10 +8,9 @@ pub struct Delete[Cols] {
 }
 
 ///|
-/// Delete the rows matching `pred`.
+/// Delete rows matching `pred`.
 ///
-/// As with `update`, the predicate is required so that a table-wide delete
-/// cannot happen by omission.
+/// Requires a predicate up front to prevent accidental table-wide deletes.
 pub fn[C, R] delete(t : Table[C, R], pred : (C) -> Expr[Bool]) -> Delete[C] {
   {
     table_name: t.table_name,
@@ -28,7 +27,7 @@ pub fn[C, R] delete_all(t : Table[C, R]) -> Delete[C] {
 }
 
 ///|
-/// Narrow a delete further. Conditions are ANDed together.
+/// Add a WHERE condition. Multiple calls are ANDed together.
 pub fn[C] Delete::filter(self : Delete[C], f : (C) -> Expr[Bool]) -> Delete[C] {
   let wheres = self.wheres.copy()
   wheres.push(f(self.cols).raw())
