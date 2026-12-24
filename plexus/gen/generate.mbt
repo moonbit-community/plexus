@@ -6,10 +6,10 @@ pub(all) suberror GenError {
 }
 
 ///|
-/// Parse a source file and lower every `#plexus.table` in it.
+/// Parse a MoonBit source file and lower all `#plexus.table` definitions.
 ///
-/// The shared front half of both generators: the column-handle emitter and the
-/// DDL emitter must see the same entities, or the code and the schema drift.
+/// Shared by both code generation and DDL generation so they see the same
+/// entity definitions.
 pub fn entities_of(
   source : String,
   name~ : String = "<input>",
@@ -22,10 +22,9 @@ pub fn entities_of(
 }
 
 ///|
-/// Parse an entity source file and produce its generated companion.
+/// Parse an entity source file and return its generated companion code.
 ///
-/// String in, string out: file IO stays in the CLI so the whole pipeline is
-/// testable without touching the filesystem.
+/// Pure string-to-string transformation; file IO is handled by `plexus-cli`.
 pub fn generate(
   source : String,
   name~ : String = "<input>",

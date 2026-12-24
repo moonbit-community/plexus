@@ -2,10 +2,10 @@
 
 [← Schema](08-schema.md) · [README](../README.md)
 
-Why the types are shaped the way they are, what is deliberately absent, and
-what is simply not built yet.
+This page documents how the types evolved, the main API patterns used across
+plexus, its safety checks, and its current limitations.
 
-## How the types got here
+## Evolution of the design
 
 ```mermaid
 flowchart LR
@@ -51,37 +51,41 @@ flowchart LR
 | 4 | `Query { .., joins }`, `Query::join` makes `Cols` a tuple | more than one table |
 | 5 | `Binding::contramap` added, generator emits `table_of`, attribute became `#plexus.table` | the row type and the domain type are different things, and the mapping is written by hand |
 | 6 | `left_join` returns the abstract `Nullable[C, R]`, `Selection::optional` added | make outer-join nullability enforced by the type |
-| 7 | `Driver` trait and `transaction`, `run` / `one` / `first` on every statement | build the SQL *and* run it |
+| 7 | `Driver` trait and `transaction`, `run` / `one` / `first` on every statement | build the SQL and run it |
 | 8 | `split2` and `Query::map_cols` added | stand in for the lambda destructuring MoonBit lacks |
-| 9 | `Reducer[Out]` with `Query::reduce` / `group_by` | make an invalid aggregate query unwritable |
+| 9 | `Reducer[Out]` with `Query::reduce` / `group_by` | keep `Reducer` itself to aggregate expressions only |
 | 10 | `Driver` and `run` / `one` / `first` / `transaction` became `async`, drivers moved to `src/driver` | the PostgreSQL client for MoonBit is async, and a synchronous trait cannot hold it |
-| 11 | `RowShape` on `Driver`, `columns~` on `query` | the SQLite binding of the day reported neither a result column's type nor its nullness, and guessing would be a silent wrong answer — see step 13 |
-| 12 | `Driver` split into `Executor` + `Driver : Executor`, `Tx[D]` added, `transaction` takes a `Tx` | two repositories that each bracket their own work must not send `BEGIN` twice, and a transaction body has no business committing |
-| 13 | `RowShape` removed, `Executor::row_shape` and `to_sql(shape~)` with it | `moonbit-community/sqlite3@0.2.0` added `Value`, which binds and reads SQLite's storage class directly, so step 11's workaround had nothing left to work around |
+| 11 | `RowShape` on `Driver`, `columns~` on `query` | the SQLite binding at the time reported neither a result column's type nor its nullness, and guessing would silently return wrong values (see step 13) |
+| 12 | `Driver` split into `Executor` + `Driver : Executor`, `Tx[D]` added, `transaction` takes a `Tx` | two repositories that each bracket their own work must not send `BEGIN` twice, and a transaction body should not commit directly |
+| 13 | `RowShape` removed, `Executor::row_shape` and `to_sql(shape~)` with it | `moonbit-community/sqlite3@0.2.0` added `Value`, which binds and reads SQLite's storage class directly, removing the need for step 11's workaround |
 
-## Three recurring moves
+## Core API patterns
 
-Most of the API follows one of these.
+### Pairing projections with decoders
 
-**Pair the thing with how to read it.** `Selection` binds "which columns" to
-"how to decode them"; `Binding` does the same on the way out; `Reducer` does it
-for aggregates. Kept apart, the two halves drift — a column is added to the
-projection and the decoder is not updated. A generator emits both from one pass
-over the same field list, so in practice they cannot.
+`Selection` pairs which columns to project with how to decode them, `Binding`
+does the same for writes, and `Reducer` does it for aggregates. Keeping the two
+halves separate makes it easy to add a column to a projection without updating
+the decoder. The code generator emits both halves in a single pass over the same
+field list so they stay in sync.
 
-**Make the illegal state unrepresentable, or make it loud.** `Reducer` is
-opaque so a bare column cannot be projected next to an aggregate. `Nullable`
-has no exposed representation, so the nullability an outer join introduces
-cannot be lost. Where the type cannot say it — a shipped order with no tracking
-number, a stored row the domain type has no state for — the mapping `raise`s
-instead.
+### Making invalid states unrepresentable or explicit
 
-**Require the dangerous argument.** `update` and `delete` take their predicate
-as a positional argument rather than a chained step, because a step can be
-forgotten and forgetting it rewrites the table. `update_all` and `delete_all`
-exist so that the unfiltered case is visible at the call site by name.
+`Reducer` is opaque so a `Reducer` itself can contain only aggregate
+expressions. `Nullable` has no exposed representation, so the nullability
+introduced by an outer join cannot be dropped accidentally. When an invariant
+cannot be expressed in the type system (such as a shipped order missing a
+tracking number, or a stored row with no matching domain state), the mapping
+raises an error instead.
 
-## Where it errs on the safe side
+### Requiring explicit predicates on DML
+
+`update` and `delete` take their filter predicate as a positional argument
+instead of an optional chained method, because omitting a chained call would
+silently rewrite or delete the whole table. `update_all` and `delete_all` exist
+so unfiltered writes are explicit at the call site.
+
+## Safety checks
 
 | Situation | Behaviour |
 |---|---|
@@ -96,37 +100,33 @@ exist so that the unfiltered case is visible at the call site by name.
 | a column read as a type it does not hold | raises `TypeMismatch` |
 | a NULL where a driver would otherwise report `0` | the SQLite driver reads every column as a `@sqlite3.Value`, which names the storage class |
 
-## Not built yet
+## Current limitations
 
-- **Aliasing and self-joins** — the `Column`s inside `Cols` bake in the alias,
-  so `Table` would need to hold `cols` as `(String) -> Cols`
-- **A security type parameter** — `Table[Sec, Cols, R]`, matching Acadia's
-  `Table Unrestricted Food`. The `#plexus.table(security=...)` slot is reserved
-- **PostgreSQL DDL** — the type table is there, but `generate` emits SQLite.
-  Postgres needs less work than SQLite did, since its `ALTER TABLE` is honest
-- **Applying migrations** — no `migrate` subcommand runs the `.sql` files
-  through an `Executor` yet
-- **Composite primary keys and multi-column unique constraints** — `#plexus.id`
-  marks one column
-- **Subqueries and CTEs** — `RawExpr` has no constructor for a nested SELECT
-- **`RETURNING`** — DML reports a row count and nothing else
+- **Aliasing and self-joins:** the `Column` values inside `Cols` bake in the table alias, so `Table` would need to store `cols` as `(String) -> Cols`.
+- **Security type parameter:** `Table[Sec, Cols, R]`, matching Acadia's `Table Unrestricted Food`. This is still only an idea; the generator currently ignores `security`.
+- **PostgreSQL DDL:** the type mapping table is implemented, but `generate` only emits SQLite DDL. Postgres requires less work than SQLite because its `ALTER TABLE` supports more operations directly.
+- **Applying migrations:** there is no `migrate` subcommand yet to run `.sql` files through an `Executor`.
+- **Composite primary keys and multi-column unique constraints:** `#plexus.id` marks a single column.
+- **Subqueries and CTEs:** `RawExpr` has no constructor for a nested `SELECT`.
+- **`RETURNING`:** DML statements currently return only a row count.
 
-## About the examples
+## Examples in the repository
 
-`e2etests/annotated_schema` contains two entities and the SQLite migration generated from them.
+`e2etests/annotated_schema` contains two entities and the SQLite migration
+generated from them.
 
-| | Shows |
+| File and type | Demonstrates |
 |---|---|
-| `entities.mbt` — `User` | the plain case: the generated table used directly |
-| `orders.mbt` — `OrderRow` / `Order` | the seam: a row type and a domain sum type mapped through `table_of` |
+| `entities.mbt` (`User`) | using the generated table directly |
+| `orders.mbt` (`OrderRow` / `Order`) | mapping a row type to a domain sum type through `table_of` |
 
-Everything else worth demonstrating is pinned where it is implemented rather
-than duplicated here: joins, `Nullable`, `map_cols` and `split2` in
-`plexus/join_test.mbt`; aggregation in `plexus/reducer_test.mbt`; nested
-transactions in `plexus/driver/fake/fake_test.mbt` and against a real database in
+Other features are tested alongside their implementations: joins, `Nullable`,
+`map_cols`, and `split2` in `plexus/join_test.mbt`; aggregation in
+`plexus/reducer_test.mbt`; nested transactions in
+`plexus/driver/fake/fake_test.mbt` and against a real database in
 `plexus/driver/sqlite/sqlite_test.mbt`.
 
-## About the generator
+## Code generator internals
 
 The generator parses MoonBit source with
 [`moonbitlang/parser`](https://mooncakes.io/docs/moonbitlang/parser).
@@ -134,8 +134,9 @@ Attributes are read from the raw text in `Attribute.raw`, because `parsed` is
 not populated for user-defined namespaces and `name()` drops the namespace
 (`#plexus.id` and `#morm.id` both report `"id"`).
 
-String in, string out: file IO stays in the CLI, so the whole parse/lower/emit
-pipeline is testable without touching the filesystem.
+The generator takes source strings and returns generated strings, keeping file
+I/O in the CLI so the parse, lower, and emit pipeline can be tested without
+touching the filesystem.
 
 ---
 

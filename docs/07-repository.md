@@ -2,18 +2,18 @@
 
 [← Execution](06-execution.md) · [Schema →](08-schema.md)
 
-plexus provides nothing for this. A repository is ordinary application code, and
-this chapter is about the shape that code takes when plexus is underneath it.
+plexus does not provide a built-in repository abstraction. Repositories are
+ordinary application code; this chapter shows how to structure them on top of
+plexus.
 
 > The code here illustrates the repository pattern. For the two entities in
 > `e2etests/annotated_schema`, see the [design notes](09-design.md).
 
-## The shape falls out of MoonBit's traits
+## Defining a repository trait and adapter
 
-A trait method cannot introduce type parameters of its own, so **a generic
-`Repository[T, ID]` cannot be written**. What you get instead is an interface
-per aggregate, in domain vocabulary — and that is the better shape anyway:
-`unassigned` says something a generic `find_by(criteria)` cannot.
+Because MoonBit trait methods cannot introduce their own type parameters, you
+cannot define a generic `Repository[T, ID]` trait. Instead, define one trait per
+aggregate using domain-specific methods such as `unassigned`:
 
 ```moonbit
 // Port: the domain's vocabulary. No dependency on plexus.
@@ -37,19 +37,19 @@ pub impl[D : @plexus.Driver] TicketRepository for SqlTickets[D] with fn find(sel
 }
 ```
 
-The `impl` needs `pub`. Without it, callers outside the package get
-"no `impl` is defined".
+**The `impl` must be marked `pub`.** Without it, callers outside the package
+receive a `"no impl is defined"` error.
 
-**The field is a `Tx[D]`, not a `D`.** That is what lets `save` bracket its own
-work without knowing whether anything else already has — see
-[chapter 6](06-execution.md).
+Store `Tx[D]` rather than `D` on the adapter so `save` can bracket its own
+transaction without knowing whether a caller has already opened one (see
+[chapter 6](06-execution.md)).
 
-## When the aggregate is spread over several tables
+## Aggregates across multiple tables
 
-This is where a repository earns its keep. Take an aggregate split into phase
-tables: one for the entity's invariant data, one per phase holding only the
-facts that phase establishes. Every column is NOT NULL, and the FK chain forces
-the phases to happen in order.
+Consider an aggregate split across phase tables: one table holds the entity's
+invariant fields, and each subsequent table stores the facts established in that
+phase. Every column is `NOT NULL`, and the foreign-key chain enforces phase
+order.
 
 ```
 tickets(id, subject)
@@ -57,7 +57,7 @@ ticket_assignments(ticket_id -> tickets.id, assignee)
 ticket_closures(ticket_id -> ticket_assignments.ticket_id, resolution)
 ```
 
-`find` is a single statement with two outer joins.
+`find` loads the aggregate in a single query with two left joins:
 
 ```moonbit
 pub struct TicketJoin {
@@ -78,10 +78,11 @@ pub fn ticket_query() -> @plexus.Query[TicketJoin, Ticket] {
 }
 ```
 
-The nesting is confined to the one `map_cols` line. Everything after reads
-`j.assignment`, not `c.0.1`.
+`map_cols` keeps the tuple nesting in one place, so downstream code reads
+`j.assignment` instead of `c.0.1`.
 
-**Which phase rows came back is the state.** No discriminator column exists.
+Which phase rows are present determines the ticket's state, with no
+discriminator column required:
 
 ```moonbit
 fn assemble(
@@ -106,17 +107,18 @@ fn assemble(
 | base + assignment | `Assigned(..., assignee="dana")` |
 | all three | `Closed(..., resolution="unplugged it")` |
 
-A domain-meaningful query is the *absence* of a phase row:
+You can also query by the absence of a phase row, for example to find unassigned
+tickets:
 
 ```moonbit
 |> @plexus.Query::filter(j => j.assignment.col(a => a.ticket_id).is_none())
 // -> WHERE ta."ticket_id" IS NULL
 ```
 
-## `save` is where the ungenerable work lives
+## Saving aggregates
 
-Phase rows are immutable facts, so saving is additive: read what is there and
-insert only what is missing.
+Because phase rows represent immutable facts, saving is additive: read the
+current state and insert only the missing rows.
 
 ```moonbit
 pub impl[D : @plexus.Driver] TicketRepository for SqlTickets[D] with fn save(self, ticket) {
@@ -144,10 +146,11 @@ pub impl[D : @plexus.Driver] TicketRepository for SqlTickets[D] with fn save(sel
 | `Open` to `Assigned` | `INSERT INTO "ticket_assignments" ("ticket_id", "assignee")` |
 | failure part way | `["BEGIN", "QUERY", "EXEC", "ROLLBACK"]` |
 
-The base row is not rewritten. This is **where the aggregate's shape meets the
-tables'**, and it is the part a generator cannot write.
+The base row is never rewritten. Mapping between an aggregate's state
+transitions and its underlying tables depends on domain rules, so `save` is
+written by hand rather than generated.
 
-## Wiring
+## Wiring repositories together
 
 ```moonbit
 let db = @plexus.Tx::new(@sqlite.Sqlite::open("app.db"))
@@ -160,16 +163,17 @@ let users = SqlUsers::new(db)
 })   // one BEGIN, one COMMIT
 ```
 
-The shared depth is the whole mechanism: give two repositories two different
-`Tx` values over the same connection and they will ask the database to `BEGIN`
-twice, which SQLite rejects outright. Nothing has to be rebuilt inside the
-transaction — the repositories above are the same objects throughout.
+**Share one `Tx` per connection:** both repositories share one `Tx` and
+therefore one nesting counter. Giving two repositories separate `Tx` values
+over the same connection causes them to send `BEGIN` twice, which SQLite
+rejects. Nothing needs to be recreated inside the transaction; the same
+repository instances work inside and outside transaction blocks.
 
 ## Testing
 
-Because the adapter is generic over `D : @plexus.Driver`, the fake goes straight
-in — no database, no fixtures, and what gets asserted is the statements that
-went out:
+Because the adapter is generic over `D : @plexus.Driver`, unit tests can pass
+`FakeDb` directly without setting up a database or fixtures and assert on the
+logged statements:
 
 ```moonbit
 let db = @fake.FakeDb::new(counts=[1, 1])

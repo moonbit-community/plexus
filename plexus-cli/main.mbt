@@ -70,7 +70,7 @@ let cli : @argparse.Command = Command(
 
 ///|
 priv suberror CliError {
-  /// A file the command needs is not there.
+  /// A required file or path does not exist.
   NotFound(path~ : String)
 }
 
@@ -110,16 +110,16 @@ async fn main {
 }
 
 ///|
-/// A single-value option takes its last occurrence.
+/// Return the last value passed for a repeatable single-value flag.
 fn last_value(values : Map[String, Array[String]], name : String) -> String? {
   values.get(name).bind(Array::last)
 }
 
 ///|
-/// Read the config file, then let the flags override it.
+/// Load `plexus.json` (if present) and apply CLI flag overrides.
 ///
-/// A missing `plexus.json` is not an error unless it was asked for by name: a
-/// single-package project can run the tool with flags alone.
+/// A missing default `plexus.json` falls back to defaults; an explicitly
+/// specified `--config` path must exist.
 async fn load_config(values : Map[String, Array[String]]) -> Config raise Error {
   let config_path = last_value(values, "config")
   let path = config_path.unwrap_or(CONFIG_FILE)
@@ -141,8 +141,8 @@ async fn load_config(values : Map[String, Array[String]]) -> Config raise Error 
 }
 
 ///|
-/// Write the next migration, its snapshot, and the journal entry that ties
-/// them together.
+/// Diff the schema against the last snapshot and write the migration SQL, new
+/// snapshot, and updated journal.
 async fn generate(config : Config, name~ : String?) -> Unit raise Error {
   let journal = read_journal(config)
   let previous = read_previous_snapshot(config, journal)
@@ -159,9 +159,8 @@ async fn generate(config : Config, name~ : String?) -> Unit raise Error {
     Some(migration) => {
       ensure_dir(config.out)
       ensure_dir(config.meta_dir())
-      // The journal is written last: if anything above fails, the directory
-      // still describes a consistent history rather than claiming a migration
-      // whose file never landed.
+      // Write the journal last so a partial failure never records a migration
+      // whose SQL or snapshot file was not written.
       write_text(config.migration_path(migration.tag), migration.sql)
       write_text(config.snapshot_path(migration.idx), migration.snapshot)
       write_text(config.journal_path(), plan.journal.to_json_string())
@@ -172,7 +171,7 @@ async fn generate(config : Config, name~ : String?) -> Unit raise Error {
 }
 
 ///|
-/// The same diff as `generate`, without writing anything.
+/// Print pending schema changes without writing any files.
 async fn status(config : Config) -> Unit raise Error {
   let journal = read_journal(config)
   let previous = read_previous_snapshot(config, journal)
@@ -185,7 +184,7 @@ async fn status(config : Config) -> Unit raise Error {
 }
 
 ///|
-/// The whole schema as `CREATE TABLE` statements, for a fresh database.
+/// Print `CREATE TABLE` and index statements for the entire schema.
 async fn print_ddl(config : Config) -> Unit raise Error {
   let next = snapshot_of_sources(read_schema(config), dialect=config.dialect)
   println(
@@ -196,11 +195,11 @@ async fn print_ddl(config : Config) -> Unit raise Error {
 }
 
 ///|
-/// Regenerate the `.g.mbt` companion of every schema file.
+/// Regenerate `.g.mbt` companions for all schema files, or generate one file
+/// to an explicit output path.
 ///
-/// With an explicit input the output must be named too: writing next to a file
-/// the user pointed at by hand is the kind of surprise a generator should not
-/// spring.
+/// When an explicit input file is given, `--output` is required so codegen
+/// never writes to an unexpected location.
 async fn codegen(
   config : Config,
   input : String?,
@@ -211,9 +210,7 @@ async fn codegen(
       let mut count = 0
       for source in read_schema(config) {
         let (path, text) = source
-        // A file with no entities gets no companion: an empty generated file
-        // beside every source is noise, and deleting one by hand should not
-        // make it come back.
+        // Skip files with no entities so empty `.g.mbt` files are not created.
         let specs = @gen.entities_of(text, name=path)
         if specs.is_empty() {
           continue
@@ -232,7 +229,7 @@ async fn codegen(
 }
 
 ///|
-/// Write a config file and an empty migrations directory.
+/// Create `plexus.json` (if missing) and initialize the migrations directory.
 async fn scaffold(config : Config) -> Unit raise Error {
   if !@fs.exists(CONFIG_FILE) {
     write_text(CONFIG_FILE, config.to_json_string())
@@ -260,14 +257,14 @@ fn companion_path(path : String) -> String {
 }
 
 ///|
-/// Read the journal, defaulting to an empty history.
+/// Read `meta/_journal.json`, or return an empty journal if it does not exist
+/// yet.
 async fn read_journal(config : Config) -> Journal raise Error {
   let path = config.journal_path()
   guard @fs.exists(path) else { return Journal::new(config.dialect) }
   let journal = Journal::from_json_string(@fs.read_text(path))
-  // Compared by name rather than by value: the names are what the mismatch has
-  // to report anyway, and it saves this package an import it has no other use
-  // for.
+  // Compare dialect names directly so the strings are ready for
+  // `DialectMismatch` without extra imports.
   let written_for = @ddl.dialect_name(journal.dialect)
   let asked_for = @ddl.dialect_name(config.dialect)
   guard written_for == asked_for else {
@@ -277,7 +274,8 @@ async fn read_journal(config : Config) -> Journal raise Error {
 }
 
 ///|
-/// The snapshot the last migration left behind.
+/// Load the snapshot corresponding to the last journal entry, or an empty
+/// snapshot if none exist.
 async fn read_previous_snapshot(
   config : Config,
   journal : Journal,
@@ -297,7 +295,8 @@ async fn read_previous_snapshot(
 }
 
 ///|
-/// Every entity source the config points at, as `(path, contents)`.
+/// Read all entity source files configured in `config.schema` as
+/// `(path, contents)` pairs.
 async fn read_schema(config : Config) -> Array[(String, String)] raise Error {
   let sources = []
   for path in config.schema {
@@ -313,10 +312,8 @@ async fn read_schema(config : Config) -> Array[(String, String)] raise Error {
 }
 
 ///|
-/// Walk a directory for entity sources.
-///
-/// Generated files and test files are skipped: regenerating from a `.g.mbt`
-/// would double every table, and a test file has no business defining schema.
+/// Recursively collect `.mbt` entity source files from `dir`, skipping
+/// `.g.mbt` generated files and test files.
 async fn collect_dir(
   dir : String,
   into : Array[(String, String)],

@@ -1,22 +1,21 @@
 ///|
-/// One migration that has been generated, in the order it must run.
+/// Metadata for a single generated migration, ordered by `idx`.
 priv struct JournalEntry {
   idx : Int32
-  /// File stem shared by the migration and nothing else, e.g. `0001_add_plan`.
+  /// Migration file stem (e.g. `0001_add_plan`).
   tag : String
-  /// Milliseconds since the epoch, as reported by the runtime that generated
-  /// it. Ordering comes from `idx`; this is here for humans reading the file.
+  /// Generation timestamp in milliseconds since Unix epoch (informational;
+  /// execution order uses `idx`).
   when_ : Int64
   /// Whether the `.sql` file is split with statement breakpoints.
   breakpoints : Bool
 }
 
 ///|
-/// The index of the migrations directory.
+/// Index of all migrations in the migrations directory (`meta/_journal.json`).
 ///
-/// The directory listing cannot be the index: file names sort lexically, tell
-/// you nothing about which dialect they were written for, and say nothing when
-/// one is deleted by hand.
+/// Tracks dialect and explicit numeric ordering independently of directory
+/// listing order.
 priv struct Journal {
   version : String
   dialect : @plexus.Dialect
@@ -32,7 +31,7 @@ fn Journal::new(dialect : @plexus.Dialect) -> Journal {
 }
 
 ///|
-/// The last migration generated, if any.
+/// Return the most recent migration entry, if any.
 fn Journal::last(self : Journal) -> JournalEntry? {
   if self.entries.is_empty() {
     None
@@ -42,7 +41,7 @@ fn Journal::last(self : Journal) -> JournalEntry? {
 }
 
 ///|
-/// The index the next migration will take.
+/// Return the numeric index for the next migration.
 fn Journal::next_index(self : Journal) -> Int32 {
   match self.last() {
     None => 0

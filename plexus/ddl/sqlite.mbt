@@ -1,11 +1,10 @@
 ///|
-/// SQLite DDL.
+/// Generate SQLite DDL statements to migrate from `before` to `after`.
 ///
-/// SQLite's `ALTER TABLE` can add and drop plain columns and nothing else: a
-/// type change, a new constraint, or dropping an indexed column all mean
-/// rebuilding the table. That is the shape of this emitter — decide per table
-/// whether a rebuild is needed, then either write the small ALTERs or the
-/// twelve-step dance.
+/// SQLite's `ALTER TABLE` only supports adding and dropping plain columns.
+/// Type changes, new constraints, or dropping indexed columns require
+/// rebuilding the table. This emitter checks each table up front and emits
+/// either direct `ALTER TABLE` statements or a full table rebuild.
 fn sqlite_statements(
   before : Snapshot,
   after : Snapshot,
@@ -14,8 +13,8 @@ fn sqlite_statements(
   let out : Array[String] = []
   let rebuilt : Array[String] = []
 
-  // Which surviving tables have to be rebuilt. Decided up front so the index
-  // statements around them know to stay out of the way.
+  // Determine which existing tables require a rebuild so index statements can
+  // skip them.
   for t in after.tables {
     guard before.table(t.name) is Some(old) else { continue }
     let cs = column_changes(changes, t.name)
@@ -25,14 +24,16 @@ fn sqlite_statements(
     }
   }
 
-  // 1. Index drops. A rebuilt table loses its indexes with the table itself.
+  // 1. Drop changed or removed indexes on tables that are not being rebuilt
+  // (rebuilt tables drop their indexes automatically).
   for c in changes {
     if c is DropIndex(table~, index~) && !rebuilt.contains(table) {
       out.push("DROP INDEX \{ident(index)};")
     }
   }
 
-  // 2. New tables, with their indexes, before anything can reference them.
+  // 2. Create new tables and their indexes before referencing columns are
+  // modified.
   let created : Array[TableDef] = []
   for c in changes {
     if c is CreateTable(t) {
@@ -46,7 +47,7 @@ fn sqlite_statements(
     }
   }
 
-  // 3. Column changes on surviving tables.
+  // 3. Apply column changes to existing tables.
   for t in after.tables {
     guard before.table(t.name) is Some(old) else { continue }
     let cs = column_changes(changes, t.name)
@@ -70,14 +71,14 @@ fn sqlite_statements(
     }
   }
 
-  // 4. Tables that went away.
+  // 4. Drop removed tables.
   for c in changes {
     if c is DropTable(name) {
       out.push("DROP TABLE \{ident(name)};")
     }
   }
 
-  // 5. Index creations, plus everything a rebuilt table lost.
+  // 5. Create new indexes and recreate all indexes for rebuilt tables.
   for c in changes {
     if c is CreateIndex(table~, index~) && !rebuilt.contains(table) {
       out.push(create_index_sql(table, index))
@@ -94,7 +95,7 @@ fn sqlite_statements(
 }
 
 ///|
-/// The per-column changes recorded for one table.
+/// Filter changes to column-level operations for a single table.
 fn column_changes(changes : Array[Change], table : String) -> Array[Change] {
   changes.filter(c => {
     match c {
@@ -107,11 +108,10 @@ fn column_changes(changes : Array[Change], table : String) -> Array[Change] {
 }
 
 ///|
-/// Reject changes no SQL can express against a table that already has rows.
+/// Reject column changes that fail on tables containing existing rows.
 ///
-/// Adding a `NOT NULL` column with no default is the common one: there is no
-/// value to put in the existing rows, so neither `ALTER TABLE` nor a rebuild
-/// can do it. Saying so here beats emitting SQL that fails at 3am.
+/// Adding a `NOT NULL` column or making an existing column `NOT NULL` requires
+/// a default value so existing rows can be populated.
 fn check_column_changes(
   table : String,
   cs : Array[Change],
@@ -137,17 +137,18 @@ fn check_column_changes(
 }
 
 ///|
-/// Whether a table's changes exceed what `ALTER TABLE` can do in SQLite.
+/// Return true if the table's changes cannot be expressed with SQLite
+/// `ALTER TABLE`.
 fn needs_rebuild(old : TableDef, cs : Array[Change]) -> Bool {
   for c in cs {
     match c {
       AlterColumn(..) => return true
-      // `ADD COLUMN` refuses PRIMARY KEY and UNIQUE outright.
+      // `ADD COLUMN` does not allow PRIMARY KEY or UNIQUE constraints.
       AddColumn(column~, ..) =>
         if column.primary_key || column.unique {
           return true
         }
-      // `DROP COLUMN` refuses a column that is part of a key or an index.
+      // `DROP COLUMN` cannot drop a column that is part of a key or index.
       DropColumn(column~, ..) =>
         if old.column(column) is Some(prev) {
           if prev.primary_key || prev.unique {
@@ -166,16 +167,15 @@ fn needs_rebuild(old : TableDef, cs : Array[Change]) -> Bool {
 }
 
 ///|
-/// Replace a table with one of the new shape, carrying the rows across.
+/// Rebuild a table with a new schema while preserving existing rows.
 ///
-/// The columns copied are the ones both shapes share: a dropped column has
-/// nowhere to go, and a new one has nothing to come from — which is why
-/// `check_column_changes` insists a new NOT NULL column has a default.
+/// Copies columns present in both the old and new definitions. Newly added
+/// `NOT NULL` columns rely on their default (enforced by
+/// `check_column_changes`).
 ///
-/// A column that became NOT NULL is copied through `coalesce`. Its default
-/// covers rows inserted from now on, but the rows already stored can hold the
-/// NULL the column used to allow, and a plain copy would fail against the new
-/// constraint at exactly the moment the migration runs.
+/// Columns that transitioned from nullable to `NOT NULL` are copied with
+/// `coalesce(col, default)` so existing `NULL` values are backfilled before
+/// hitting the new constraint.
 fn rebuild_table_sql(old : TableDef, new_table : TableDef) -> Array[String] {
   let tmp = "__new_" + new_table.name
   let names = []
@@ -202,10 +202,8 @@ fn rebuild_table_sql(old : TableDef, new_table : TableDef) -> Array[String] {
 }
 
 ///|
-/// `CREATE TABLE "t" ( ... );`
-///
-/// `name` is separate from `table.name` so a rebuild can create the same shape
-/// under a temporary name.
+/// Emit a `CREATE TABLE` statement under `name` (which may differ from
+/// `table.name` during a temporary table rebuild).
 fn create_table_sql(table : TableDef, name~ : String) -> String {
   let buf = StringBuilder()
   buf.write_string("CREATE TABLE \{ident(name)} (\n")
@@ -219,7 +217,7 @@ fn create_table_sql(table : TableDef, name~ : String) -> String {
 }
 
 ///|
-/// One column's definition, as it appears inside `CREATE TABLE`.
+/// Emit a single column definition for `CREATE TABLE` or `ALTER TABLE ADD`.
 fn column_sql(c : ColumnDef) -> String {
   let buf = StringBuilder()
   buf.write_string("\{ident(c.name)} \{c.ty}")

@@ -2,7 +2,7 @@
 
 [← 自述文件](../../README_zh.md) · [查询 →](02-query.md)
 
-`Table` 包含读写一行数据所需的信息。`from`、`insert`、`update` 和 `delete` 都从 `Table` 获取列名、别名和编解码器，库的其他部分无需访问模式定义。
+`Table` 封装了读写一行数据所需的全部信息。`from`、`insert`、`update` 和 `delete` 都会从中获取列名、别名和编解码器，库的其他部分不需要关心底层模式定义。
 
 ## 类型
 
@@ -24,9 +24,9 @@ pub fn[C, R] Table::new(
 ) -> Table[C, R]
 ```
 
-`Cols` 是由生成器生成的结构体，例如 `UserCols`。每一列对应一个类型为 `Column[T]` 的字段。`R` 表示一行数据的类型，可以是生成的行类型，也可以是通过映射构造的领域类型。
+`Cols` 是代码生成器生成的结构体（例如 `UserCols`），表的每一列对应其中一个 `Column[T]` 字段。`R` 表示单行数据的类型，可以直接使用生成的行类型，也可以映射为自定义的领域类型。
 
-`tbl` 在表定义中固定，因此目前无法自连接。两侧会使用同一个别名，`Query::to_sql` 会抛出 `DuplicateAlias`，以避免生成含有歧义的列引用。
+因为 `tbl` 是在表定义中固定的，**目前不支持自连接**。如果对同一张表做自连接，左右两侧会使用同一个别名，`Query::to_sql` 会直接抛出 `DuplicateAlias` 错误，防止生成有歧义的列引用。
 
 ## Selection 与 Binding
 
@@ -50,9 +50,9 @@ flowchart LR
     BND -->|"Array&lt;SqlValue&gt;"| DB2[("DB")]
 ```
 
-`Selection` 将投影和解码器放在一起，`Binding` 将列名和编码器放在一起。这样可以避免修改投影时遗漏对应的解码逻辑。`read` 按位置解码。生成器遍历同一组字段，一次生成 `exprs` 和 `read`，保证列顺序一致。
+`Selection` 把查询投影和解码器打包在一起，`Binding` 则把目标列名和编码器打包在一起，这样修改投影时不容易漏改对应的解码逻辑。由于 `read` 按列的位置顺序解码，代码生成器在遍历结构体字段时会同步生成 `exprs` 和 `read`，从而保证两边的列顺序严格一致。
 
-同一实体的 SELECT 和 INSERT 都来自同一组字段，所以各位置的含义一致。
+同一个实体的 SELECT 和 INSERT 都基于同一组字段生成，各列的位置对应关系也保持一致。
 
 ### 组合操作
 
@@ -70,9 +70,9 @@ pub fn[In] Binding::without(Binding[In], Array[String]) -> Binding[In]
 pub fn[A, B] Binding::contramap(Binding[A], (B) -> A) -> Binding[B]
 ```
 
-`Selection::map` 是协变操作，转换读出的值。`Binding::contramap` 是逆变操作，转换待写入的值。两者一起衔接行类型和领域类型。`Binding::without` 删除指定的列并保留其余列的声明顺序，常用于由数据库分配的自增键。
+`Selection::map` 用于在读出数据时做协变转换，`Binding::contramap` 用于在写入数据前做逆变转换，两者配合就能把数据库行类型和业务领域类型衔接起来。`Binding::without` 会剔除指定的列，同时保留其余列的声明顺序，常用于跳过由数据库自动分配的自增主键。
 
-读取可能失败，写入编码是全函数。数据库存储的字段组合可能违反 MoonBit 类型的约束，而合法的 MoonBit 值总能展开成一行数据。
+**读取解码可能失败，而写入编码总是成功的（全函数）**：数据库里存储的字段组合未必满足 MoonBit 类型的约束，但任意合法的 MoonBit 值都可以展开成一行数据库记录。
 
 ## SQL 值与编解码
 
@@ -92,9 +92,13 @@ pub(open) trait SqlOrd {}   // 标记支持比较和排序的类型
 pub(open) trait SqlNum {}   // 标记支持 SQL 算术运算的类型
 ```
 
-库已经为 `Int`、`Int64`、`Double`、`String`、`Bool` 和 `T?` 提供了实现。`SqlOrd` 和 `SqlNum` 是无方法的标记 trait，用类型约束禁止诸如对 `Column[Bool]` 调用 `gt`、对 `Column[String]` 调用 `sum` 的操作。
+`Int`、`Double`、`String` 和 `Bool` 内置了 `SqlEncode` 和 `SqlDecode`。`T?` 会委托给 `T` 的实现。
 
-`Column[T]` 支持任意可编解码的 `T`。可以直接在行类型中使用包装类型或封闭枚举。
+`Int64` 目前只实现了 `SqlEncode`，`Bytes` 两者都未内置实现。尽管 `SqlValue` 和 [DDL 类型映射](08-schema.md#列类型) 支持它们，实体读写仍以这些 trait 为准。如需在实体中使用，可通过包装类型自行实现。
+
+`SqlOrd` 和 `SqlNum` 是不含方法的标记 trait。它们用于在编译期拦截不合理的操作，例如对 `Column[Bool]` 调用 `gt`，或对 `Column[String]` 调用 `sum`。
+
+只要类型 `T` 实现了编解码 trait，就能放进 `Column[T]`，因此行类型中可以直接使用包装类型或封闭枚举。
 
 ```moonbit
 #derive(Debug, Eq)
@@ -110,11 +114,11 @@ pub impl @plexus.SqlDecode for AccountId with fn decode(v, k) {
 }
 ```
 
-解码时也可以强制执行领域约束。例如，可用 `raise @plexus.TypeMismatch(column=k, expected="Plan")` 拒绝枚举值范围之外的字符串。
+解码阶段同样可以校验领域约束。例如，遇到枚举范围之外的字符串时，可以直接 `raise @plexus.TypeMismatch(column=k, expected="Plan")` 将其拒绝。
 
 ## 生成读写代码
 
-带注解的结构体描述单行记录的扁平结构。应用可以通过映射使用单独的领域类型。
+带注解的结构体用于描述单行记录的扁平结构；如果业务层需要更丰富的表达，可以通过映射单独定义领域类型。
 
 ```moonbit
 #plexus.table(name="users", alias="u")
@@ -136,9 +140,9 @@ pub(all) struct User {
 | `#plexus.id` | | | 主键。每个结构体最多标记一个字段 |
 | `#plexus.column` | `name=` | 字段名 | 数据库中的列名 |
 
-生成器忽略未知的注解名，因此添加新注解后，旧版生成器仍能处理实体。`#plexus.column` 和 `#plexus.index` 还可以指定 SQL 类型、默认值、约束和外键等存储细节。参见[模式与迁移](08-schema.md)。
+生成器会忽略不认识的注解名，因此后续引入新注解时，旧版生成器依然可以正常处理实体定义。除了基本映射外，`#plexus.column` 和 `#plexus.index` 还支持声明 SQL 类型、默认值、约束和外键等存储细节，详见[模式与迁移](08-schema.md)。
 
-请使用 `pub(all)` 声明行结构体。调用方需要自行构造传给 `insert` 的值，而 `pub` 只允许包外代码读取字段。
+**声明行结构体时请使用 `pub(all)`**：调用方需要自行构造传给 `insert` 的结构体实例，而 `pub` 只开放包外的字段读取权限，不允许在包外构造。
 
 ```bash
 plexus-cli codegen                                   # 为 plexus.json 中的所有实体生成代码
@@ -155,13 +159,13 @@ plexus-cli codegen src/app/entities.mbt -o src/app/entities.g.mbt   # 只为一�
 | `User::table_of(to, from)` | `-> Table[UserCols, D]` |
 | `User::primary_key_name()` | `-> String?` |
 
-生成结果是普通 MoonBit 源码，可以阅读、比较差异，并由编译器检查。
+生成的代码是普通的 MoonBit 源码，方便直接阅读、做 diff 审查，也会完整经过编译器检查。
 
-应用可以在 `moon.pkg` 的 `pre-build` 钩子中调用预先构建的 `plexus-cli`。在同一模块的钩子里调用 `moon run` 会反复触发构建，因此本仓库的示例通过命令手动生成。
+在实际项目中，可以在 `moon.pkg` 的 `pre-build` 钩子里调用预先编译好的 `plexus-cli` 自动生成代码。由于在同一模块的钩子中调用 `moon run` 会导致构建循环触发，本仓库的示例统一通过命令行手动生成。
 
 ## 行类型与领域实体的映射
 
-领域模型可以用和类型表达状态。例如，数据库中的 `submitted_at` 和 `tracking` 都需要允许 NULL，而领域类型可以要求某个状态下的字段一定存在。
+领域模型通常适合用枚举（和类型）来表达不同状态。以订单为例，数据库表里的 `submitted_at` 和 `tracking` 都必须允许为 NULL，但在领域类型里，可以精确约定只有在特定状态下才携带对应字段。
 
 ```moonbit
 #plexus.table(name="orders", alias="o", cols="OrderCols")
@@ -181,7 +185,7 @@ pub(all) enum Order {
 }
 ```
 
-映射需要由应用编写，因为如何对应各个状态取决于业务规则。
+状态与行字段之间的对应关系取决于具体业务规则，因此映射函数需要由应用自己编写：
 
 ```moonbit
 pub fn Order::of_row(r : OrderRow) -> Order raise @plexus.DecodeError {
@@ -190,14 +194,17 @@ pub fn Order::of_row(r : OrderRow) -> Order raise @plexus.DecodeError {
     ("submitted", Some(at), _) => Submitted(id=r.id, items=r.items, submitted_at=at)
     ("shipped", Some(at), Some(t)) =>
       Shipped(id=r.id, items=r.items, submitted_at=at, tracking=t)
-    _ => raise @plexus.Malformed("orders id=\{r.id}: illegal stored state")
+    _ =>
+      raise @plexus.Malformed(
+        "orders id=\{r.id}: status \{r.status} with submitted_at=\{r.submitted_at is Some(_)} tracking=\{r.tracking is Some(_)}",
+      )
   }
 }
 
 pub fn Order::to_row(self : Order) -> OrderRow { ... }
 ```
 
-`table_of` 使用这两个映射函数构造以领域实体为行类型的表。
+接着用 `table_of` 把这两个映射函数组合起来，构造出以领域实体为行类型的 `Table`：
 
 ```moonbit
 pub fn orders() -> @plexus.Table[OrderCols, Order] {
@@ -208,11 +215,11 @@ pub fn orders() -> @plexus.Table[OrderCols, Order] {
 ```mermaid
 flowchart LR
     ROW["OrderRow<br/>生成的行类型"] -->|"of_row（可能失败）"| DOM["Order<br/>手写的领域类型"]
-    DOM -->|"to_row (全域)"| ROW
+    DOM -->|"to_row（全函数）"| ROW
     ROW -.-|"Selection::map / Binding::contramap"| SEAM["Table&lt;OrderCols, Order&gt;"]
 ```
 
-此后查询与 DML 都使用 `Order`。过滤条件依然引用数据库的行字段，查询结果由领域类型决定。
+之后所有的查询和 DML 操作都可以直接使用 `Order`。过滤条件仍然针对数据库表的列编写，而查询返回的结果则直接解码为领域类型。
 
 ### 各行的转换结果
 
@@ -224,22 +231,22 @@ flowchart LR
 | 2 | 1 | draft | *NULL* | *NULL* |
 | 3 | 2 | shipped | 2026-08-01 | *NULL* |
 
-执行 `@plexus.from(orders()).run(db)` 时，前两行的解码结果如下。
+执行 `@plexus.from(orders()).run(db)` 后，前两行会按预期解码：
 
 | 行 | 解码结果 |
 |---|---|
 | 第 1 行 | `Shipped(id=1, items=3, submitted_at="2026-08-01", tracking="ZZ123")` |
 | 第 2 行 | `Draft(id=2, items=1)` |
 
-第 3 行是已发货却缺少运单号的记录。表允许这种记录，而 `Order` 没有对应状态，因此 `of_row` 会进入最后一个分支并抛出错误。
+**第 3 行**是一条已发货但缺少运单号的异常记录。数据库表结构本身允许存入这样的行，但 `Order` 枚举中并不存在这种状态，因此 `of_row` 会落入最后一个分支并抛出错误：
 
 ```
 Malformed("orders id=3: status shipped with submitted_at=true tracking=false")
 ```
 
-错误在数据进入领域模型时报告，并指出出错的行。这保证了 `Shipped` 中的运单号来自有效记录。
+这样一来，非法数据在进入领域层时就会立刻报错并指明问题行，确保 `Shipped` 分支里拿到的运单号一定是合法有效的。
 
-反向转换对每个领域值都有定义。`@plexus.insert(orders(), Draft(id=4, items=2))` 写入全部五列，由 `to_row` 在一处填入两个 NULL。
+写入方向的转换对所有领域值都有定义。执行 `@plexus.insert(orders(), Draft(id=4, items=2))` 时，五列都会写入，缺失的两个字段由 `to_row` 统一补为 NULL：
 
 ```sql
 INSERT INTO "orders" ("id", "items", "status", "submitted_at", "tracking")
@@ -247,7 +254,7 @@ INSERT INTO "orders" ("id", "items", "status", "submitted_at", "tracking")
 -- 参数 [4, 2, "draft", NULL, NULL]
 ```
 
-行类型和领域类型一致时，可以直接使用生成的 `User::table()`。
+如果业务上不需要区分行类型和领域类型，直接使用生成的 `User::table()` 即可。
 
 ---
 

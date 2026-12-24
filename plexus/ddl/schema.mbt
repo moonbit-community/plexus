@@ -1,21 +1,21 @@
 ///|
-/// Version stamped into every snapshot file.
+/// Schema version recorded in every snapshot file.
 ///
-/// Bumped when the JSON shape changes, so an old snapshot is rejected with a
-/// clear message instead of being half-understood by a newer generator.
+/// Incremented when the JSON format changes so incompatible snapshots are
+/// rejected with a clear error.
 pub const SNAPSHOT_VERSION = "1"
 
 ///|
-/// The database schema as plexus understands it, at one point in time.
+/// Database schema state at a point in time.
 ///
-/// This is the artefact that gets committed next to the migration it belongs
-/// to: the next `generate` diffs against it rather than against the database,
-/// so generating a migration needs no connection.
+/// Committed alongside each migration so subsequent `generate` runs can diff
+/// against it offline without a database connection.
 #derive(Debug, Eq)
 pub struct Snapshot {
   version : String
   dialect : @plexus.Dialect
-  /// Sorted by name, so that reordering entity files cannot produce a diff.
+  /// Sorted alphabetically by table name so reordering source files does not
+  /// produce diffs.
   tables : Array[TableDef]
 }
 
@@ -23,18 +23,17 @@ pub struct Snapshot {
 #derive(Debug, Eq)
 pub struct TableDef {
   name : String
-  /// Declaration order, which is the order `CREATE TABLE` will use.
+  /// Column definitions in declaration order (used directly in `CREATE TABLE`).
   columns : Array[ColumnDef]
-  /// Sorted by name.
+  /// Sorted alphabetically by index name.
   indexes : Array[IndexDef]
 }
 
 ///|
-/// One column, with its type already resolved for the snapshot's dialect.
+/// Column definition with its SQL type resolved for the snapshot's dialect.
 ///
-/// The snapshot stores SQL, not MoonBit: two dialects disagree about what
-/// `Int64` is called, and the diff has to compare what the database will
-/// actually hold.
+/// Stores dialect-specific SQL types so diffs reflect the actual database
+/// schema.
 #derive(Debug, Eq)
 pub struct ColumnDef {
   name : String
@@ -68,21 +67,21 @@ pub struct IndexDef {
 ///|
 #derive(Debug)
 pub(all) suberror DdlError {
-  /// Two entities claim the same table name.
+  /// Two entities map to the same table name.
   DuplicateTable(table~ : String)
-  /// A column's MoonBit type has no built-in SQL mapping and the field did not
-  /// say what it stores.
+  /// Column's MoonBit type has no built-in SQL mapping and no explicit
+  /// `sql_type`.
   UnknownColumnType(table~ : String, column~ : String, ty~ : String)
-  /// The requested dialect cannot be used for what was asked.
+  /// Requested dialect is not supported for this operation.
   UnsupportedDialect(dialect~ : String, reason~ : String)
-  /// The change is valid SQL nowhere, or valid only against an empty table.
+  /// Schema change cannot be applied safely to a table with existing rows.
   UnsafeChange(table~ : String, reason~ : String)
-  /// A snapshot file could not be read.
+  /// Snapshot file is invalid or unreadable.
   BadSnapshot(reason~ : String)
 }
 
 ///|
-/// An empty schema: what the first migration is diffed against.
+/// Return an empty snapshot used as the baseline for the first migration.
 pub fn Snapshot::empty(dialect : @plexus.Dialect) -> Snapshot {
   { version: SNAPSHOT_VERSION, dialect, tables: [], }
 }
@@ -112,7 +111,7 @@ pub fn TableDef::index(self : TableDef, name : String) -> IndexDef? {
 }
 
 ///|
-/// The name a dialect goes by in config files and snapshots.
+/// Return the canonical dialect name used in config files and snapshots.
 pub fn dialect_name(d : @plexus.Dialect) -> String {
   match d {
     Sqlite => "sqlite"
@@ -121,7 +120,7 @@ pub fn dialect_name(d : @plexus.Dialect) -> String {
 }
 
 ///|
-/// Parse a dialect name, rejecting anything plexus does not model.
+/// Parse a dialect name, raising `UnsupportedDialect` if unknown.
 pub fn dialect_of_name(name : String) -> @plexus.Dialect raise DdlError {
   match name {
     "sqlite" => Sqlite
@@ -135,10 +134,7 @@ pub fn dialect_of_name(name : String) -> @plexus.Dialect raise DdlError {
 }
 
 ///|
-/// A sentence, not a constructor dump.
-///
-/// These errors are read by whoever ran `plexus-cli`, usually right after they
-/// changed an entity, so the message says what to change back.
+/// Format `DdlError` as a user-facing message for `plexus-cli`.
 pub impl Show for DdlError with fn output(self, logger) {
   logger.write_string(
     match self {

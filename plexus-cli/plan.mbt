@@ -1,9 +1,9 @@
 ///|
-/// A migration, as the three files it becomes.
+/// In-memory representation of a generated migration's files (SQL, snapshot,
+/// and metadata).
 ///
-/// Produced without touching the filesystem so that the interesting part —
-/// what SQL a schema edit turns into — is testable, and so a failure part-way
-/// through cannot leave a `.sql` on disk with no snapshot beside it.
+/// Built before writing anything to disk so planning is testable without
+/// filesystem IO and partial failures leave no stray files.
 priv struct Migration {
   idx : Int32
   /// File stem, e.g. `0001_add_column_accounts_plan`.
@@ -15,7 +15,7 @@ priv struct Migration {
 }
 
 ///|
-/// What `generate` would do.
+/// Result of planning a `generate` run.
 priv struct Plan {
   changes : Array[@ddl.Change]
   /// `None` when the schema already matches the last snapshot.
@@ -25,10 +25,10 @@ priv struct Plan {
 }
 
 ///|
-/// Work out the next migration from the two snapshots around it.
+/// Compute the next migration from `previous` and `next` snapshots.
 ///
-/// `name` overrides the generated slug; without one the migration is named
-/// after its first change, so the migrations directory reads as a changelog.
+/// Uses `name` as the filename slug if provided; otherwise derives the slug
+/// from the first change.
 fn plan(
   journal~ : Journal,
   previous~ : @ddl.Snapshot,
@@ -53,11 +53,10 @@ fn plan(
 }
 
 ///|
-/// Parse every schema source and lower them all into one snapshot.
+/// Parse all `(name, contents)` schema sources and lower them into a single
+/// snapshot.
 ///
-/// Sources are `(name, contents)` pairs; the name only ever shows up in a
-/// parse error, so the caller decides whether that is a path or something
-/// else.
+/// `name` is used only in parse error diagnostics.
 fn snapshot_of_sources(
   sources : Array[(String, String)],
   dialect~ : @plexus.Dialect,
@@ -73,10 +72,8 @@ fn snapshot_of_sources(
 }
 
 ///|
-/// A four-digit migration index: `12` -> `0012`.
-///
-/// Fixed width so the directory sorts the way the migrations run, which is the
-/// order anyone reading it will assume anyway.
+/// Zero-pad a migration index to at least four digits (e.g. `12` -> `0012`) so
+/// files sort in execution order.
 fn pad_index(idx : Int32) -> String {
   let s = idx.to_string()
   if s.length() >= 4 {
@@ -107,7 +104,7 @@ fn Config::snapshot_path(self : Config, idx : Int32) -> String {
 }
 
 ///|
-/// A short report of what a plan would change, one line per change.
+/// Format a list of schema changes as a human-readable summary.
 fn describe(changes : Array[@ddl.Change]) -> String {
   if changes.is_empty() {
     "no schema changes"

@@ -1,23 +1,21 @@
 ///|
-/// A foreign key declared on a column, e.g.
-/// `#plexus.column(references="accounts.id", on_delete="cascade")`.
+/// Foreign key specification from `#plexus.column(references="accounts.id", on_delete="cascade")`.
 #derive(Debug, Eq)
 pub struct RefSpec {
-  /// Referenced table name (the database name, not the MoonBit type).
+  /// Referenced database table name.
   table : String
   /// Referenced column name.
   column : String
-  /// Referential action, already normalised to upper case, e.g. `CASCADE`.
+  /// Referential action normalized to uppercase (e.g. `CASCADE`).
   on_delete : String?
   on_update : String?
 }
 
 ///|
-/// One column of an entity, in the order it was declared.
+/// Single column of an entity in declaration order.
 ///
-/// Declaration order is load-bearing: it fixes both the projection order and
-/// the positional decoder, which is exactly the pairing a hand-written
-/// `Selection` can get wrong.
+/// Declaration order determines both the SQL projection order and the
+/// positional decoder indices.
 #derive(Debug, Eq)
 pub struct FieldSpec {
   /// MoonBit field name, e.g. `deleted_at`.
@@ -27,16 +25,15 @@ pub struct FieldSpec {
   /// Database column name. Defaults to `name`.
   column : String
   is_primary : Bool
-  /// `true` when the declared MoonBit type is an `Option`.
+  /// `true` when the MoonBit field type is an `Option`.
   ///
-  /// Nullability is read off the type rather than off an attribute: the type
-  /// is what the decoder already believes, so letting an attribute contradict
-  /// it would let the schema and the row type disagree silently.
+  /// Derived from the type itself so schema nullability always matches the row
+  /// decoder.
   nullable : Bool
-  /// SQL type text from `#plexus.column(type="...")`.
+  /// Explicit SQL type from `#plexus.column(sql_type="...")`.
   ///
-  /// `None` means "infer from the MoonBit type", which only works for the
-  /// types `SqlEncode` covers. A wrapper type has to say what it stores.
+  /// When `None`, the type is inferred from the MoonBit type (only supported
+  /// for built-in `SqlEncode` types).
   sql_type : String?
   /// Raw SQL expression from `#plexus.column(default="...")`, emitted verbatim
   /// after `DEFAULT`.
@@ -47,7 +44,7 @@ pub struct FieldSpec {
 }
 
 ///|
-/// A secondary index declared on the entity with `#plexus.index(...)`.
+/// Secondary index declared on an entity with `#plexus.index(...)`.
 #derive(Debug, Eq)
 pub struct IndexSpec {
   name : String
@@ -57,10 +54,11 @@ pub struct IndexSpec {
 }
 
 ///|
-/// A struct carrying `#plexus.table`, lowered into everything the emitter needs.
+/// Lowered representation of a `#plexus.table` struct for code and DDL
+/// generation.
 ///
-/// This describes the *row type*: the flat shape of one database row. A domain
-/// type is a separate thing that the programmer maps to and from.
+/// Describes the flat database row type; domain types map to and from it
+/// separately.
 #derive(Debug, Eq)
 pub struct EntitySpec {
   /// MoonBit type name, e.g. `User`.
@@ -78,27 +76,26 @@ pub struct EntitySpec {
 ///|
 #derive(Debug)
 pub(all) suberror EntityError {
-  /// A `#plexus.table` was found on something that is not a record struct.
+  /// `#plexus.table` was placed on a type that is not a record struct.
   NotARecord(type_name~ : String)
-  /// `#plexus.table` needs a table name and no default is safe to invent.
+  /// `#plexus.table` is missing a required `name` argument.
   MissingTable(type_name~ : String)
-  /// More than one field claimed `#plexus.id`.
+  /// More than one field is marked with `#plexus.id`.
   DuplicatePrimaryKey(type_name~ : String)
-  /// An attribute argument was present but not a value this generator accepts.
+  /// An attribute argument has an unsupported value.
   InvalidArg(type_name~ : String, key~ : String, value~ : String)
-  /// `#plexus.index` named a field the struct does not have.
+  /// `#plexus.index` references a field that does not exist on the struct.
   UnknownIndexColumn(type_name~ : String, column~ : String)
-  /// `#plexus.index` without any column to index.
+  /// `#plexus.index` specifies no columns.
   EmptyIndex(type_name~ : String)
-  /// An argument name the MoonBit toolchain cannot round-trip.
+  /// An attribute argument name cannot be round-tripped by `moon fmt`.
   ReservedArg(type_name~ : String, key~ : String, use_instead~ : String)
 }
 
 ///|
-/// Collect every `#plexus.table` declaration in a parsed file.
+/// Collect all `#plexus.table` declarations in a parsed file.
 ///
-/// Declarations without the attribute are skipped, so an entity file may hold
-/// ordinary MoonBit code alongside entities.
+/// Declarations without the attribute are ignored.
 pub fn collect_entities(
   impls : @list.List[@syntax.Impl],
 ) -> Array[EntitySpec] raise Error {
@@ -137,12 +134,11 @@ fn lower_entity(decl : @syntax.TypeDecl, attr : Attr) -> EntitySpec raise Error 
     Some(t) => t
     None => raise MissingTable(type_name~)
   }
-  // The alias is what shows up in `FROM "users" AS u`, so a short default
-  // beats a generated one that changes whenever the type is renamed.
+  // Default table alias used in SQL (e.g. `FROM "users" AS u`), derived from
+  // the table name so it stays stable across type renames.
   let tbl = attr.arg("alias").unwrap_or(default_alias(table))
-  // Derived by suffix rather than by stripping anything from the type name:
-  // guessing that `OrderRow` "means" `Order` would be magic. Override with
-  // `cols="..."` when the default reads badly.
+  // Column-handle struct name defaults to `<TypeName>Cols` and can be
+  // overridden with `cols="..."`.
   let cols_name = attr.arg("cols").unwrap_or(type_name + "Cols")
   let specs = []
   let mut seen_primary = false
@@ -169,10 +165,9 @@ fn lower_entity(decl : @syntax.TypeDecl, attr : Attr) -> EntitySpec raise Error 
             if parsed.arg("name") is Some(n) {
               column = n
             }
-            // Not `type=`: `moon fmt` rewrites `#plexus.column(type="...")`
-            // into `##plexus.column(...)`, which then fails to lex. Rejecting it
-            // here costs one error message; accepting it costs a file that
-            // stops compiling the next time someone formats it.
+            // Reject `type=` because `moon fmt` rewrites
+            // `#plexus.column(type="...")` into `##plexus.column(...)`, which
+            // fails to lex.
             if parsed.arg("type") is Some(_) {
               raise ReservedArg(type_name~, key="type", use_instead="sql_type")
             }
@@ -182,8 +177,7 @@ fn lower_entity(decl : @syntax.TypeDecl, attr : Attr) -> EntitySpec raise Error 
             autoincrement = attr_bool(parsed, "autoincrement", type_name)
             references = lower_ref(parsed, type_name)
           }
-          // Unknown names are ignored on purpose so that adding an attribute
-          // does not break older generators.
+          // Ignore unknown attribute names for forward compatibility.
           _ => ()
         }
       }
@@ -212,11 +206,9 @@ fn lower_entity(decl : @syntax.TypeDecl, attr : Attr) -> EntitySpec raise Error 
 }
 
 ///|
-/// Read an attribute argument that must be `"true"` or `"false"`.
+/// Parse a boolean attribute argument (`"true"` or `"false"`).
 ///
-/// A typo like `unique="yes"` is rejected rather than read as `false`: a
-/// silently dropped constraint is exactly the kind of drift a migration tool
-/// exists to prevent.
+/// Rejects unrecognized values instead of silently defaulting to `false`.
 fn attr_bool(
   attr : Attr,
   key : String,
@@ -236,7 +228,7 @@ fn attr_bool(
 }
 
 ///|
-/// Lower `references="accounts.id"` plus its optional referential actions.
+/// Parse `references="table.column"` and optional referential actions.
 fn lower_ref(attr : Attr, type_name : String) -> RefSpec? raise EntityError {
   guard attr.arg("references") is Some(target) else { return None }
   guard target.split_once(".") is Some((table, column)) else {
@@ -254,7 +246,7 @@ fn lower_ref(attr : Attr, type_name : String) -> RefSpec? raise EntityError {
 }
 
 ///|
-/// Normalise a referential action, rejecting anything SQL does not define.
+/// Normalize a SQL referential action to uppercase and reject unknown values.
 fn ref_action(
   attr : Attr,
   key : String,
@@ -271,10 +263,10 @@ fn ref_action(
 }
 
 ///|
-/// Lower every `#plexus.index(...)` on the declaration.
+/// Lower all `#plexus.index(...)` attributes on a struct.
 ///
-/// Columns are named by MoonBit field, not by database column, so renaming a
-/// column with `#plexus.column(name=...)` does not silently break its index.
+/// Index columns reference MoonBit field names and resolve to their database
+/// column names.
 fn lower_indexes(
   attrs : @list.List[@attribute.Attribute],
   type_name : String,
@@ -326,11 +318,8 @@ fn default_alias(table : String) -> String {
 }
 
 ///|
-/// Render a parsed type back to MoonBit source text.
-///
-/// The emitter needs the type twice, once inside `Column[_]` and once as the
-/// entity field type, so the round trip has to be faithful for the types plexus
-/// can actually store.
+/// Render a parsed MoonBit type back to source text for generated `Column[_]`
+/// and field signatures.
 pub fn render_type(t : @syntax.Type) -> String {
   match t {
     Name(constr_id~, tys~, ..) => {
@@ -346,9 +335,8 @@ pub fn render_type(t : @syntax.Type) -> String {
     }
     Option(ty~, ..) => render_type(ty) + "?"
     Tuple(tys~, ..) => "(" + tys.map(render_type).to_array().join(", ") + ")"
-    // Arrows, object types and `_` cannot be stored in a column, so leaving
-    // them unrendered surfaces as a compile error in the generated file rather
-    // than as a silently wrong column type.
+    // Unsupported types (arrows, objects, `_`) render as `_` so they trigger a
+    // compile error in the generated file.
     _ => "_"
   }
 }

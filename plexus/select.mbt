@@ -1,21 +1,19 @@
 ///|
-/// Which columns to read, and how to turn the values back into one MoonBit
-/// value.
+/// Pairs a list of projected SQL expressions with a positional decoder that
+/// turns result rows into `Out`.
 ///
-/// Kept as one type rather than two because apart they break the usual way: a
-/// column is added to the projection and the decoder is not updated to match.
-/// `read` is positional, which is fragile by hand — but a generator emits both
-/// halves from one pass over the same field list, so they cannot drift.
+/// Bundling both halves keeps the projection and positional `read` function in
+/// sync when a code generator emits them from the same field list.
 pub struct Selection[Out] {
   exprs : Array[RawExpr]
   read : (Row) -> Out raise DecodeError
 }
 
 ///|
-/// Build a projection from raw expressions and a positional decoder.
+/// Build a selection from raw expressions and a positional decoder.
 ///
-/// Intended for generated code: a generator emits `exprs` and `read` from the
-/// same entity definition, so their order cannot drift apart.
+/// Primarily used by generated code, which emits `exprs` and `read` together
+/// so their column order matches.
 pub fn[Out] Selection::new(
   exprs : Array[RawExpr],
   read : (Row) -> Out raise DecodeError,
@@ -96,16 +94,11 @@ pub fn[A, B, C, R] Selection::into3(
 }
 
 ///|
-/// Read the projection as absent when the row did not match.
+/// Decode an all-NULL row as `None` (used for unmatched rows in a LEFT JOIN).
 ///
-/// A LEFT JOIN reports "no match" by making every column of the right table
-/// NULL, so an all-NULL row decodes to `None` rather than being forced through
-/// a decoder that would reject it.
-///
-/// This is safe for any projection that includes a column the database never
-/// leaves NULL — a primary key, for instance, which `Table::all` always covers.
-/// For a hand-built projection of entirely nullable columns, say which column
-/// to test with `optional_on`.
+/// Safe whenever the projection includes at least one non-nullable column
+/// (such as a primary key, which `Table::all` covers). For projections where
+/// every column may legitimately be NULL, use `optional_on` instead.
 pub fn[Out] Selection::optional(self : Selection[Out]) -> Selection[Out?] {
   Selection::new(self.exprs, row => {
     if row.iter().all(v => v is VNull) {
@@ -117,9 +110,8 @@ pub fn[Out] Selection::optional(self : Selection[Out]) -> Selection[Out?] {
 }
 
 ///|
-/// Read the projection as absent when one chosen column is NULL.
-///
-/// `key` indexes into this projection's own columns, counting from zero.
+/// Decode the projection as `None` when the column at zero-based index `key`
+/// is NULL.
 pub fn[Out] Selection::optional_on(
   self : Selection[Out],
   key~ : Int32,

@@ -1,14 +1,10 @@
 # plexus
 
-A thin, type-safe SQL toolkit for MoonBit.
+A lightweight, type-safe SQL toolkit for MoonBit.
 
 **English** | [简体中文](README_zh.md)
 
-Write one row type. A generator turns it into column handles, a projection, a
-decoder and an encoder; you build typed queries and DML on top of those and run
-them against any `Driver`. **The row type and the domain entity are treated as
-separate things**, and the mapping between them is yours to write. The query
-pipeline follows [Acadia](https://acadia.engineering/).
+Define a row type as a MoonBit struct, and the code generator produces column handles, a projection, a decoder, and an encoder for it. From there, you build typed queries and DML statements and run them against any `Driver`. Row types and domain entities stay separate, so you write the mapping between them yourself. The query pipeline design is inspired by [Acadia](https://acadia.engineering/).
 
 ```moonbit
 @plexus.from(User::table())
@@ -27,26 +23,15 @@ SELECT u."name"
 -- parameters: [18, 20]
 ```
 
-Against a `users` table holding alice (30), bob (17), carol (42) and a
-soft-deleted dave (25), that returns `["alice", "carol"]` — an `Array[String]`,
-because the `map` narrowed the projection to one column. Every chapter below
-works the same way: a table, a pipeline, the SQL it emits, and the rows that
-come back.
+Given a `users` table with alice (30), bob (17), carol (42), and a soft-deleted dave (25), this query returns `["alice", "carol"]`. Its type is `Array[String]` because `map` narrows the projection to a single column. The chapters below follow this same format: a table definition, a query pipeline, the generated SQL, and the returned rows.
 
-## What it is
+## Overview
 
-- **A query builder, not an ORM.** No identity map, no lazy loading, no change
-  tracking. A query is a value; running it is a separate step.
-- **Typed at the column.** `Column[T]` carries a phantom `T`, so a
-  `Column[Int]` will not accept a string and a `Column[String]` cannot be
-  summed.
-- **Database-agnostic.** plexus produces SQL text plus an ordered parameter
-  list. Anything that can run that pair is a driver; SQLite, PostgreSQL and a
-  recording fake ship in `plexus/driver`.
-- **Generated, not reflected.** The generator emits ordinary MoonBit source you
-  can read and diff. Nothing is discovered at runtime.
-- **The schema comes from the same source.** `plexus-cli` diffs your entities
-  against the last snapshot and writes the migration — no connection needed.
+- **Plain-value queries, no ORM magic.** Queries are plain values that you assemble first and execute separately. There is no identity map, lazy loading, or change tracking.
+- **Compile-time column type safety.** Column references carry a phantom type parameter in `Column[T]`, so comparing a `Column[Int]` against a string or calling `sum` on a `Column[String]` fails at compile time.
+- **Driver-agnostic SQL generation.** Statement builders produce SQL text and an ordered parameter list. Any implementation of `Driver` can execute them; `plexus/driver` includes SQLite, PostgreSQL, and a recording fake for tests.
+- **Readable generated MoonBit code.** Code generation emits plain MoonBit source files that you can read and diff directly, with no runtime reflection.
+- **Offline schema diffs and migrations.** `plexus-cli` also reads the same struct annotations to diff your schema against the previous snapshot and write SQL migrations offline.
 
 ## Install
 
@@ -54,27 +39,30 @@ come back.
 moon add moonbit-community/plexus
 ```
 
+The core library lives in the module's root package, so it is imported as `@plexus` by default (`@plexus.Column`, `@plexus.Table`, `@plexus.from`, `@plexus.SqlValue`). Keep the default alias, since generated code refers to `@plexus`.
+
+## Quickstart
+
+Create a `native` executable package in your project root (for example under `src/`):
+
 ```moonbit
-// moon.pkg
+// src/moon.pkg
 import {
   "moonbit-community/plexus",
   "moonbit-community/plexus/driver/sqlite",
 }
+
+pkgtype(kind: "executable")
+
+supported_targets = "native"
 ```
 
-The core library is the module's root package, so it is `@plexus` without anyone
-having to alias it: `@plexus.Column`, `@plexus.Table`, `@plexus.from`, `@plexus.SqlValue`.
-Generated code is written against `@plexus` too, so importing it under a different
-alias will not line up with the output.
+### 1. Declare the row type
 
-Use the `native` target for the database drivers. Plexus uses the MoonBit
-standard library's `moonbitlang/core/async`.
-
-## Quickstart
-
-**1. Declare the row type.** The annotated struct is the flat shape of one row.
+Put an annotated struct in `src/entities.mbt` to describe the flat layout of a table row.
 
 ```moonbit
+// src/entities.mbt
 #plexus.table(name="users", alias="u")
 #derive(Debug, Eq)
 pub(all) struct User {
@@ -86,24 +74,25 @@ pub(all) struct User {
 }
 ```
 
-**2. Generate.**
+### 2. Generate the bindings and create the table
 
-From a checkout of this repository, install the CLI with
-`moon install ./plexus-cli`. The CLI's registry module is
-`moonbit-community/plexus-cli`.
+Install `plexus-cli` from a local checkout of this repository with `moon install ./plexus-cli` (its registry module is `moonbit-community/plexus-cli`), and make sure the `sqlite3` CLI is installed. From your project root, run:
 
 ```bash
 plexus-cli codegen
+plexus-cli ddl | sqlite3 app.db
 ```
 
-You get `UserCols`, `User::cols()`, `User::all()`, `User::binding()`,
-`User::table()`, `User::table_of()` and `User::primary_key_name()`.
-`plexus-cli generate` turns the same annotations into the table itself — see
-[Schema and migrations](docs/08-schema.md).
+`plexus-cli codegen` scans `src/` by default (when no `plexus.json` is present) and writes `src/entities.g.mbt`. It generates `UserCols`, `User::cols()`, `User::all(cols)`, `User::binding()`, `User::table()`, `User::table_of(to_domain, from_domain)`, and `User::primary_key_name()`.
 
-**3. Query, and run it.**
+`plexus-cli ddl | sqlite3 app.db` creates the `users` table in a new `app.db`. For versioned SQL migrations, run `plexus-cli generate` instead; see [Schema and migrations](docs/08-schema.md).
+
+### 3. Build and run a query
+
+Add `src/main.mbt`:
 
 ```moonbit
+// src/main.mbt
 async fn main {
   @sqlite.with_connection("app.db", driver => {
     let db = @plexus.Tx::new(driver)
@@ -114,9 +103,17 @@ async fn main {
 }
 ```
 
-## The vocabulary
+Then run it from your project root on the `native` target:
 
-A handful of types carry everything. The rest of the API is combinators over them.
+```bash
+moon run --target native src
+```
+
+On the empty database, the first run prints `0`.
+
+## Core types
+
+The library is built around a small set of types, with combinators connecting them.
 
 ```mermaid
 classDiagram
@@ -167,39 +164,37 @@ classDiagram
     Tx --> Query : run / one / first
 ```
 
-| Type | Means | Chapter |
+| Type | Purpose | Chapter |
 |---|---|---|
-| `Table[Cols, R]` | a table, plus how to read and write one row of it | [Table](docs/01-table.md) |
-| `Selection[Out]` | which columns to read, and how to decode them | [Table](docs/01-table.md) |
-| `Binding[In]` | which columns to write, and how to encode them | [Table](docs/01-table.md) |
-| `Column[T]` / `Expr[T]` | a typed column reference / a typed expression | [Query](docs/02-query.md) |
-| `Query[Cols, A]` | a SELECT under construction, yielding `A` | [Query](docs/02-query.md) |
-| `Insert` / `Update[Cols]` / `Delete[Cols]` | a write under construction | [DML](docs/03-dml.md) |
-| `Nullable[C, R]` | the right-hand side of an outer join | [JOIN](docs/04-join.md) |
-| `Reducer[Out]` | a summary over many rows — aggregates only | [Aggregation](docs/05-aggregate.md) |
-| `Executor` / `Driver` / `Tx[D]` | run a statement / bracket a transaction | [Execution](docs/06-execution.md) |
+| `Table[Cols, R]` | A table together with its row reader and writer | [Table](docs/01-table.md) |
+| `Selection[Out]` | Which columns to read and how to decode them | [Table](docs/01-table.md) |
+| `Binding[In]` | Which columns to write and how to encode them | [Table](docs/01-table.md) |
+| `Column[T]` / `Expr[T]` | A typed column reference / a typed SQL expression | [Query](docs/02-query.md) |
+| `Query[Cols, A]` | A `SELECT` query being built, producing rows of type `A` | [Query](docs/02-query.md) |
+| `Insert` / `Update[Cols]` / `Delete[Cols]` | Write statements being built | [DML](docs/03-dml.md) |
+| `Nullable[C, R]` | The right-hand side of an outer join | [JOIN](docs/04-join.md) |
+| `Reducer[Out]` | An aggregate-only summary over multiple rows | [Aggregation](docs/05-aggregate.md) |
+| `Executor` / `Driver` / `Tx[D]` | Statement execution and transaction management | [Execution](docs/06-execution.md) |
 
-The `T` in `Expr[T]` and `Column[T]` is a phantom: it never reaches the SQL and
-exists only to keep comparisons honest.
+The type parameter `T` in `Expr[T]` and `Column[T]` is phantom: it is erased before SQL generation and only checks expression types at compile time.
 
 ## Documentation
 
-| | |
+| Chapter | Topics |
 |---|---|
-| [1. Table](docs/01-table.md) | defining tables, codegen, and the row-vs-domain seam |
+| [1. Table](docs/01-table.md) | Defining tables, codegen, and separating row types from domain types |
 | [2. Query](docs/02-query.md) | `Query` and the expression language |
-| [3. DML](docs/03-dml.md) | `Insert`, `Update`, `Delete` |
-| [4. JOIN](docs/04-join.md) | inner and outer joins, and naming the joined shape |
-| [5. Aggregation](docs/05-aggregate.md) | `Reducer`, `reduce`, `group_by` |
-| [6. Execution](docs/06-execution.md) | `Executor`, `Driver`, `Tx`, transactions, drivers |
-| [7. Repository](docs/07-repository.md) | the pattern plexus is designed to sit under |
-| [8. Schema and migrations](docs/08-schema.md) | DDL from the same annotations, and `plexus-cli` |
-| [9. Design notes](docs/09-design.md) | why the types are shaped this way, and what is missing |
+| [3. DML](docs/03-dml.md) | `Insert`, `Update`, and `Delete` |
+| [4. JOIN](docs/04-join.md) | Inner and outer joins, and naming joined column shapes |
+| [5. Aggregation](docs/05-aggregate.md) | `Reducer`, `reduce`, and `group_by` |
+| [6. Execution](docs/06-execution.md) | `Executor`, `Driver`, `Tx`, transactions, and drivers |
+| [7. Repository](docs/07-repository.md) | Building repositories on top of plexus |
+| [8. Schema and migrations](docs/08-schema.md) | Generating DDL and migrations with `plexus-cli` |
+| [9. Design notes](docs/09-design.md) | Why the types are shaped this way, and current limitations |
 
 ## Development
 
-Run these commands from the repository root to work with all three modules in
-`moon.work`.
+Run these commands from the repository root to cover all three modules in `moon.work`:
 
 ```bash
 moon check      # type check
@@ -208,10 +203,8 @@ moon fmt        # format
 moon info       # refresh .mbti
 ```
 
-To type-check a documentation example with the library, save it as an `.mbt.md`
-file inside a MoonBit package under `plexus/`.
+To type-check a documentation example against the library, save it as an `.mbt.md` file inside a MoonBit package under `plexus/`.
 
 ## License
 
-Apache-2.0. Plexus is based on Aya and includes renamed packages and commands,
-updated dependencies, and a Simplified Chinese translation. [Upstream project](https://github.com/Allianaab2m/aya-orm)
+Apache-2.0. Plexus is based on Aya and includes renamed packages and commands, updated dependencies, and a Simplified Chinese translation. [Upstream project](https://github.com/Allianaab2m/aya-orm)

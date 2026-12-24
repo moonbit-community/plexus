@@ -5,12 +5,10 @@
 ## 类型
 
 ```moonbit
-type Reducer[Out]   // 抽象型
+type Reducer[Out]   // 抽象类型
 ```
 
-`Reducer` 与 `Selection` 具有相同的结构，都包含一组表达式和按位置读取结果的解码器。`Reducer` 使用独立的抽象类型来限制可表达的内容。
-
-`Reducer` 只能由聚合表达式构造。`Query::reduce` 和 `Query::group_by` 要求传入 `Reducer`，使投影无法混入 SQL 不允许的未分组普通列。
+`Reducer` 的内部结构与 `Selection` 相同，都包含一组 SQL 表达式和按位置读取结果的解码器。它被封装成独立的抽象类型，用来约束 `Reducer` 自身只包含聚合表达式。
 
 ## 聚合函数
 
@@ -31,11 +29,11 @@ pub fn[T : SqlNum]             avg(Column[T]) -> Reducer[Double?]
 | `sum(c)` | `SUM(c)` | `None` |
 | `avg(c)` | `AVG(c)` | `None` |
 
-计数返回 `Int`，其他聚合函数返回可选值。这与 SQL 的语义一致。空输入上的 `COUNT(*)` 为 0，`MIN` 为 NULL。
+与 SQL 语义保持一致，计数类函数返回 `Int`，其余聚合函数返回可选值：输入为空时，`COUNT(*)` 的结果是 `0`，而 `MIN` 等聚合的结果是 `NULL`。
 
-`avg` 对所有列类型均返回 `Double?`，因为整数的平均值也可能有小数。
+整数求平均同样可能出现小数，因此 `avg` 对所有数值列都统一返回 `Double?`。
 
-`sum` 和 `avg` 要求 `SqlNum`，`min` 和 `max` 要求 `SqlOrd`。这些标记 trait 通过类型约束限制允许的操作，例如 `Column[String]` 无法用于求和。
+类型约束上，`sum` 和 `avg` 要求列类型实现 `SqlNum`，`min` 和 `max` 要求实现 `SqlOrd`。借助这两个标记 trait，像对 `Column[String]` 求和这类非法操作会在编译期被拦截。
 
 ## 组合聚合
 
@@ -44,7 +42,7 @@ pub fn[A, B] Reducer::zip(Reducer[A], Reducer[B]) -> Reducer[(A, B)]
 pub fn[A, B] Reducer::map(Reducer[A], (A) -> B raise DecodeError) -> Reducer[B]
 ```
 
-Acadia 提供 `map2` 到 `map9`。用 `zip` 和 `map` 组合，同样可以处理这些元数。
+Acadia 提供了 `map2` 到 `map9` 等多元辅助函数，这里通过组合 `zip` 和 `map` 也能达到同样的效果。
 
 ## 汇总全部结果
 
@@ -52,7 +50,7 @@ Acadia 提供 `map2` 到 `map9`。用 `zip` 和 `map` 组合，同样可以处�
 pub fn[C, A, S] Query::reduce(Query[C, A], (C) -> Reducer[S]) -> Query[C, S]
 ```
 
-投影只包含聚合表达式，因此结果只有一行。列句柄 `C` 仍可访问，结果类型 `A` 则变为汇总类型 `S`。
+全表聚合的投影里只有聚合表达式，查询始终返回单行结果。此时列句柄 `C` 保持不变，结果类型 `A` 替换为汇总类型 `S`。
 
 **`users`**
 
@@ -75,15 +73,15 @@ SELECT COUNT(*), MIN(u."age"), MAX(u."age")
  WHERE u."deleted_at" IS NULL
 ```
 
-结果只有一行，类型为 `((Int, Int?), Int?)`。
+**查询结果（单行，`((Int, Int?), Int?)`）：**
 
 | COUNT(*) | MIN(age) | MAX(age) |
 |---------:|---------:|---------:|
 | 3 | 17 | 42 |
 
-解码结果为 `((3, Some(17)), Some(42))`。连续调用 `zip` 产生嵌套元组，可用 `map` 将它转换成自定义类型。过滤排除了 dave，因此计数为 3。
+解码后得到 `((3, Some(17)), Some(42))`（过滤条件排除了 dave，因此计数为 3）。连续调用 `zip` 会产生嵌套元组，可以用 `map` 把它映射成更易读的自定义结构体。
 
-用 `one` 执行此查询，因为它始终返回一行。
+由于这类查询必定只返回一行，直接用 **`one`** 执行即可。
 
 ## 分组
 
@@ -91,11 +89,11 @@ SELECT COUNT(*), MIN(u."age"), MAX(u."age")
 pub fn[C, A, K : SqlDecode, S] Query::group_by(
   Query[C, A],
   (C) -> Column[K],      // 分组键
-  (C) -> Reducer[S],     // 要約
+  (C) -> Reducer[S],     // 聚合汇总
 ) -> Query[C, (K, S)]
 ```
 
-投影中唯一的非聚合项是分组键，因此生成的聚合查询符合 SQL 的分组规则。返回的每行都是 `(K, S)`。
+在 `group_by` 构建的投影中，唯一的非聚合列就是分组键本身，符合常规 `GROUP BY` 规则，每行结果的格式为 `(K, S)`。**注意不要在 `group_by` 之后再调用 `Query::map`**：它会保留分组但替换投影，例如按 `name` 分组后再选择 `age`，就可能产生非法 SQL。
 
 ```moonbit
 @plexus.from(users())
@@ -108,9 +106,9 @@ SELECT u."name", COUNT(*), AVG(u."age")
  GROUP BY u."name"
 ```
 
-用 `run` 执行分组查询，每个不同的键对应一行结果。
+分组查询使用 `run` 执行，每个不同的分组键对应一行结果。
 
-连接后的分组键可能重复。以下示例用[连接](04-join.md)一章的两张表统计各作者的发帖数。
+连接后的结果集中，分组键可能会出现多次。下面沿用[连接](04-join.md)一章的两张表，统计每位作者的发帖数：
 
 ```moonbit
 @plexus.from(users())
@@ -128,14 +126,14 @@ SELECT u."name", COUNT(p."id")
  GROUP BY u."name"
 ```
 
-结果类型为 `Array[(String, Int)]`。
+**查询结果（`Array[(String, Int)]`）：**
 
 | name | COUNT(p."id") |
 |------|--------------:|
 | alice | 2 |
 | carol | 1 |
 
-内连接没有为 bob 生成结果行，因此也没有可统计的分组。要让结果包含发帖数为 0 的 bob，可以使用外连接，再通过包装后的列句柄选择计数列。未匹配行的右侧列全是 NULL，而 `count_of` 跳过 NULL。
+由于内连接不会为 bob 产出记录，结果里自然也没有他的分组。如果想把发帖数为 0 的 bob 也统计进来，可以改用左连接，并通过包装后的列句柄选择计数列。未匹配行的右表列全为 NULL，`count_of` 会自动跳过 NULL，从而计为 0：
 
 ```moonbit
 |> @plexus.Query::left_join(posts(), (u, p) => u.id.eq_col(p.author_id))
@@ -151,7 +149,7 @@ SELECT u."name", COUNT(p."id")
 | bob | 0 |
 | carol | 1 |
 
-过滤、限制和连接可以与分组一起使用。`filter` 生成分组前的 WHERE 条件，`limit` 限制返回的分组数。
+过滤、条数限制和连接都可以与分组搭配使用。其中 `filter` 对应分组前的 WHERE 条件，`limit` 则用于限制最终返回的分组数量。
 
 ---
 
